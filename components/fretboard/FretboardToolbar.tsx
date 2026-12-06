@@ -14,6 +14,7 @@ import {
 } from '@/lib/music-theory/fretboard';
 import { resolveCleanKeyRoot } from '@/lib/music/diatonicSpelling';
 import { TonalityMode, TONALITY_MODE_LABELS } from '@/lib/music-theory/cagedHarmonics';
+import { getImprovResourceShortLabel } from '@/lib/music-theory/chordImprovOptions';
 import { NoteDisplayMode } from '@/lib/music-theory/scaleSystems';
 import {
   Play,
@@ -75,6 +76,7 @@ interface FretboardToolbarProps {
   onOpenCreateModal?: () => void;
   onEditProgression?: (progression: ProgressionDef) => void;
   onDeleteProgression?: (progression: ProgressionDef) => void;
+  stepScaleOverrides?: Record<number, string>;
 }
 
 export const FretboardToolbar: React.FC<FretboardToolbarProps> = ({
@@ -102,6 +104,7 @@ export const FretboardToolbar: React.FC<FretboardToolbarProps> = ({
   onOpenCreateModal,
   onEditProgression,
   onDeleteProgression,
+  stepScaleOverrides,
 }) => {
   const currentProgression =
     progressionsList.find((p) => p.id === selectedProgressionId) || progressionsList[0];
@@ -397,23 +400,33 @@ export const FretboardToolbar: React.FC<FretboardToolbarProps> = ({
             <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pt-1 border-t border-slate-200 dark:border-slate-800/60">
               {resolvedSteps.map((step, idx) => {
                 const isActive = currentProgressionStepIndex === idx;
+                const effectiveScaleId =
+                  stepScaleOverrides?.[idx] ?? step.scaleId ?? step.assignedImprovResourceId;
+                const scaleShortLabel = getImprovResourceShortLabel(effectiveScaleId);
                 return (
                   <button
                     key={`${step.roman}_${idx}`}
                     type="button"
                     onClick={() => onSelectProgressionStep?.(idx)}
-                    className={`px-2.5 py-1 rounded-lg border text-center shrink-0 transition-all cursor-pointer flex items-center gap-1 ${
+                    className={`px-2.5 py-1 rounded-lg border text-center shrink-0 transition-all cursor-pointer flex flex-col items-center justify-center ${
                       isActive
                         ? 'bg-[#0891b2]/15 border-[#0891b2]/50 shadow-sm ring-1 ring-[#0891b2]/40 dark:bg-cyan-500/20 dark:border-cyan-400'
                         : 'bg-slate-50 hover:bg-slate-100 dark:bg-slate-950/60 dark:hover:bg-slate-900 border-slate-300/80 dark:border-slate-800'
                     }`}
                   >
-                    <span className="text-xs font-mono font-black text-amber-600 dark:text-amber-400">
-                      {step.fullChordLabel}
-                    </span>
-                    <span className="text-[11px] font-mono font-bold text-[#0891b2] dark:text-cyan-300">
-                      {step.roman}
-                    </span>
+                    <div className="flex items-center gap-1">
+                      <span className="text-xs font-mono font-black text-amber-600 dark:text-amber-400">
+                        {step.fullChordLabel}
+                      </span>
+                      <span className="text-[11px] font-mono font-bold text-[#0891b2] dark:text-cyan-300">
+                        {step.roman}
+                      </span>
+                    </div>
+                    {scaleShortLabel && (
+                      <span className="text-[9px] font-bold text-[#0891b2] dark:text-cyan-300/90 leading-tight truncate max-w-[84px]">
+                        {scaleShortLabel}
+                      </span>
+                    )}
                   </button>
                 );
               })}

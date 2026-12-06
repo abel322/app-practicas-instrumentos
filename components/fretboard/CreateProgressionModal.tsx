@@ -2,13 +2,19 @@
 
 import React, { useState, useEffect } from 'react';
 import { X, Plus, Trash2, Save, Music2 } from 'lucide-react';
-import { getImprovOptionsForChord } from '@/lib/music-theory/chordImprovOptions';
+import {
+  getImprovOptionsForChord,
+  findImprovResourceById,
+  normalizeScaleId,
+} from '@/lib/music-theory/chordImprovOptions';
 import { ProgressionDef } from '@/lib/music-theory/fretboard';
 
 export interface CustomChordStep {
   degreeLabel: string;
   bars: number;
+  scaleId?: string;
   assignedImprovResourceId?: string;
+  isBorrowed?: boolean;
 }
 
 const AVAILABLE_DEGREES = [
@@ -64,11 +70,16 @@ export function CreateProgressionModal({
       setName(editingProgression.name.replace(/^★\s*/, ''));
       setCategory(editingProgression.genre || 'Personalizada');
       setChords(
-        editingProgression.steps.map((s) => ({
-          degreeLabel: s.roman,
-          bars: s.bars || 2,
-          assignedImprovResourceId: s.assignedImprovResourceId || 'default',
-        }))
+        editingProgression.steps.map((s) => {
+          const scaleId = normalizeScaleId(s.scaleId ?? s.assignedImprovResourceId);
+          return {
+            degreeLabel: s.roman,
+            bars: s.bars || 2,
+            scaleId,
+            assignedImprovResourceId: scaleId,
+            ...(s.isBorrowed ? { isBorrowed: true } : {}),
+          };
+        })
       );
     } else {
       setName('');
@@ -80,7 +91,15 @@ export function CreateProgressionModal({
   if (!isOpen) return null;
 
   const handleAddDegree = (degreeLabel: string) => {
-    setChords([...chords, { degreeLabel, bars: 2, assignedImprovResourceId: 'default' }]);
+    setChords([
+      ...chords,
+      {
+        degreeLabel,
+        bars: 2,
+        scaleId: 'auto',
+        assignedImprovResourceId: 'auto',
+      },
+    ]);
   };
 
   const handleRemoveChord = (index: number) => {
@@ -89,13 +108,18 @@ export function CreateProgressionModal({
 
   const handleUpdateBars = (index: number, bars: number) => {
     const updated = [...chords];
-    updated[index].bars = bars;
+    updated[index] = { ...updated[index], bars };
     setChords(updated);
   };
 
   const handleUpdateImprov = (index: number, resourceId: string) => {
+    const normalizedId = normalizeScaleId(resourceId);
     const updated = [...chords];
-    updated[index].assignedImprovResourceId = resourceId;
+    updated[index] = {
+      ...updated[index],
+      scaleId: normalizedId,
+      assignedImprovResourceId: normalizedId,
+    };
     setChords(updated);
   };
 
@@ -103,13 +127,25 @@ export function CreateProgressionModal({
     e.preventDefault();
     if (!name.trim() || chords.length === 0) return;
 
+    const chordsPayload = chords.map((c) => {
+      const scaleId = normalizeScaleId(c.scaleId ?? c.assignedImprovResourceId);
+      return {
+        degreeLabel: c.degreeLabel,
+        degree: c.degreeLabel,
+        bars: c.bars || 2,
+        scaleId,
+        assignedImprovResourceId: scaleId,
+        ...(c.isBorrowed ? { isBorrowed: true } : {}),
+      };
+    });
+
     setIsSubmitting(true);
     try {
       if (editingProgression) {
         const res = await fetch(`/api/progressions/${encodeURIComponent(editingProgression.id)}`, {
           method: 'PUT',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ name: name.trim(), category, chords }),
+          body: JSON.stringify({ name: name.trim(), category, chords: chordsPayload }),
         });
 
         if (res.ok) {
@@ -121,7 +157,7 @@ export function CreateProgressionModal({
             id: editingProgression.id,
             name: name.trim(),
             category,
-            chordsJson: chords,
+            chordsJson: chordsPayload,
           };
           onUpdated?.(fallbackUpdated);
           onClose();
@@ -132,7 +168,7 @@ export function CreateProgressionModal({
       const res = await fetch('/api/progressions', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name: name.trim(), category, chords }),
+        body: JSON.stringify({ name: name.trim(), category, chords: chordsPayload }),
       });
 
       if (res.ok) {
@@ -147,7 +183,7 @@ export function CreateProgressionModal({
           id: `custom_${Date.now()}`,
           name: name.trim(),
           category,
-          chordsJson: chords,
+          chordsJson: chordsPayload,
           createdAt: new Date().toISOString(),
         };
         onCreated(fallbackCreated);
@@ -162,7 +198,7 @@ export function CreateProgressionModal({
           id: editingProgression.id,
           name: name.trim(),
           category,
-          chordsJson: chords,
+          chordsJson: chordsPayload,
         };
         onUpdated?.(fallbackUpdated);
         onClose();
@@ -171,7 +207,7 @@ export function CreateProgressionModal({
           id: `custom_${Date.now()}`,
           name: name.trim(),
           category,
-          chordsJson: chords,
+          chordsJson: chordsPayload,
           createdAt: new Date().toISOString(),
         };
         onCreated(fallbackCreated);
@@ -246,53 +282,87 @@ export function CreateProgressionModal({
               </div>
             ) : (
               <div className="flex items-center gap-2 overflow-x-auto p-2 bg-slate-950 rounded-2xl border border-slate-800/80 min-h-[72px]">
-                {chords.map((chord, idx) => (
-                  <div
-                    key={idx}
-                    className="flex flex-col items-center gap-1.5 bg-slate-900 border border-cyan-800/60 p-2 rounded-xl shrink-0"
-                  >
-                    <div className="flex items-center justify-between w-full gap-2">
-                      <span className="text-sm font-black text-cyan-300 font-mono">
-                        {chord.degreeLabel}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => handleRemoveChord(idx)}
-                        className="text-slate-500 hover:text-rose-400"
+                {chords.map((chord, idx) => {
+                  const options = getImprovOptionsForChord(chord.degreeLabel);
+                  const currentScaleId = normalizeScaleId(chord.scaleId ?? chord.assignedImprovResourceId);
+                  const scalesList = options.filter((o) => o.type === 'scale');
+                  const pentatonicsList = options.filter((o) => o.type === 'pentatonic');
+                  const arpeggiosList = options.filter((o) => o.type === 'arpeggio');
+                  const isMissingFromOptions =
+                    currentScaleId !== 'auto' && !options.some((o) => o.id === currentScaleId);
+                  const fallbackOption = isMissingFromOptions
+                    ? findImprovResourceById(currentScaleId, chord.degreeLabel)
+                    : null;
+
+                  return (
+                    <div
+                      key={idx}
+                      className="flex flex-col items-center gap-1.5 bg-slate-900 border border-cyan-800/60 p-2 rounded-xl shrink-0"
+                    >
+                      <div className="flex items-center justify-between w-full gap-2">
+                        <span className="text-sm font-black text-cyan-300 font-mono">
+                          {chord.degreeLabel}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveChord(idx)}
+                          className="text-slate-500 hover:text-rose-400"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+
+                      <select
+                        value={chord.bars}
+                        onChange={(e) => handleUpdateBars(idx, Number(e.target.value))}
+                        className="bg-slate-950 border border-slate-800 text-[10px] text-amber-400 font-mono rounded px-1.5 py-0.5 w-full"
                       >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
+                        <option value={1}>1 compás</option>
+                        <option value={2}>2 compases</option>
+                        <option value={4}>4 compases</option>
+                      </select>
+
+                      <select
+                        value={currentScaleId}
+                        onChange={(e) => handleUpdateImprov(idx, e.target.value)}
+                        className="bg-slate-950 border border-cyan-900/60 text-[10px] text-cyan-300 font-bold rounded px-1.5 py-0.5 max-w-[140px] w-full truncate"
+                        title="Escala o modo asignado para improvisar sobre este acorde"
+                      >
+                        <option value="auto">💡 Auto (Modo del grado)</option>
+                        {fallbackOption && (
+                          <option value={currentScaleId}>🎼 {fallbackOption.name}</option>
+                        )}
+                        {scalesList.length > 0 && (
+                          <optgroup label="🎼 Modos y Escalas">
+                            {scalesList.map((res) => (
+                              <option key={res.id} value={res.id}>
+                                🎼 {res.name}
+                              </option>
+                            ))}
+                          </optgroup>
+                        )}
+                        {pentatonicsList.length > 0 && (
+                          <optgroup label="🎸 Pentatónicas y Blues">
+                            {pentatonicsList.map((res) => (
+                              <option key={res.id} value={res.id}>
+                                🎸 {res.name}
+                              </option>
+                            ))}
+                          </optgroup>
+                        )}
+                        {arpeggiosList.length > 0 && (
+                          <optgroup label="🎯 Arpegios">
+                            {arpeggiosList.map((res) => (
+                              <option key={res.id} value={res.id}>
+                                🎯 {res.name}
+                              </option>
+                            ))}
+                          </optgroup>
+                        )}
+                      </select>
                     </div>
-
-                    <select
-                      value={chord.bars}
-                      onChange={(e) => handleUpdateBars(idx, Number(e.target.value))}
-                      className="bg-slate-950 border border-slate-800 text-[10px] text-amber-400 font-mono rounded px-1.5 py-0.5 w-full"
-                    >
-                      <option value={1}>1 compás</option>
-                      <option value={2}>2 compases</option>
-                      <option value={4}>4 compases</option>
-                    </select>
-
-                    <select
-                      value={chord.assignedImprovResourceId || 'default'}
-                      onChange={(e) => handleUpdateImprov(idx, e.target.value)}
-                      className="bg-slate-950 border border-cyan-900/60 text-[9px] text-cyan-300 font-bold rounded px-1 py-0.5 max-w-[125px]"
-                    >
-                      <option value="default">💡 Auto (Modo Diatónico)</option>
-                      {getImprovOptionsForChord(chord.degreeLabel).map((res) => (
-                        <option key={res.id} value={res.id}>
-                          {res.type === 'arpeggio'
-                            ? '🎯'
-                            : res.type === 'pentatonic'
-                            ? '🎸'
-                            : '🎼'}{' '}
-                          {res.name}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             )}
           </div>

@@ -402,8 +402,65 @@ export const CHORD_IMPROV_RESOURCES: Record<'minor' | 'dominant' | 'major' | 'di
   ],
 };
 
+export const SCALE_ALIAS_MAP: Record<string, string> = {
+  pentatonic_minor: 'minor_pentatonic',
+  pentatonic_major: 'major_pentatonic',
+  blues: 'minor_blues',
+  arpeggio: 'm7_arpeggio',
+};
+
+export function isAutoScaleId(scaleId?: string | null): boolean {
+  return !scaleId || scaleId === 'auto' || scaleId === 'default';
+}
+
+export function normalizeScaleId(scaleId?: string | null): string {
+  if (isAutoScaleId(scaleId)) return 'auto';
+  const trimmed = scaleId!.trim();
+  return SCALE_ALIAS_MAP[trimmed] || trimmed;
+}
+
+export const IMPROV_SHORT_LABELS: Record<string, string> = {
+  dorian: 'Dórico',
+  aeolian: 'Eólico',
+  phrygian: 'Frigio',
+  dorian_b2: 'Dórico ♭2',
+  melodic_minor: 'Men. Melód.',
+  minor_pentatonic: 'Pent. Menor',
+  minor_blues: 'Blues Menor',
+  m7_arpeggio: 'Arp. m7',
+  mixolydian: 'Mixolidio',
+  lydian_dominant: 'Lidio Dom.',
+  phrygian_dominant: 'Frigio Dom.',
+  altered: 'Alterada',
+  mixolydian_b6: 'Mixolidio ♭6',
+  half_whole_diminished: 'Dism. ½-1',
+  dom7_arpeggio: 'Arp. 7',
+  ionian: 'Jónico',
+  lydian: 'Lidio',
+  lydian_augmented: 'Lidio #5',
+  major_pentatonic: 'Pent. Mayor',
+  major_hexatonic: 'Hexatónica',
+  maj7_arpeggio: 'Arp. Maj7',
+  locrian: 'Locrio',
+  locrian_sharp2: 'Locrio #2',
+  m7b5_arpeggio: 'Arp. m7♭5',
+};
+
+export function getImprovResourceShortLabel(resourceId?: string | null): string | null {
+  if (isAutoScaleId(resourceId)) return null;
+  const normalized = normalizeScaleId(resourceId);
+  if (IMPROV_SHORT_LABELS[normalized]) {
+    return IMPROV_SHORT_LABELS[normalized];
+  }
+  const allOptions = Object.values(CHORD_IMPROV_RESOURCES).flat();
+  const match = allOptions.find((opt) => opt.id === normalized);
+  if (!match) return null;
+  return match.name.replace(/^Modo\s+/i, '').slice(0, 14);
+}
+
 export function getImprovOptionsForChord(degreeOrChord: string): ImprovResourceOption[] {
-  const clean = (degreeOrChord || '').trim().toLowerCase();
+  const trimmed = (degreeOrChord || '').trim();
+  const clean = trimmed.toLowerCase();
 
   if (
     clean.includes('dim') ||
@@ -414,6 +471,19 @@ export function getImprovOptionsForChord(degreeOrChord: string): ImprovResourceO
     clean.startsWith('vii')
   ) {
     return CHORD_IMPROV_RESOURCES.diminished;
+  }
+
+  // Grados prestados menores (ej. iv, iv7, v, vm7)
+  if (
+    trimmed === 'iv' ||
+    trimmed === 'iv7' ||
+    trimmed === 'v' ||
+    trimmed.startsWith('ivm') ||
+    trimmed.startsWith('vm') ||
+    clean.startsWith('ivm') ||
+    clean.startsWith('vm')
+  ) {
+    return CHORD_IMPROV_RESOURCES.minor;
   }
 
   // Acorde Dominante: contiene 7, 9, 13, alt o V sin ser maj ni m7/min
@@ -450,10 +520,11 @@ export function findImprovResourceById(
   resourceId: string | undefined,
   degreeLabel: string
 ): ImprovResourceOption | null {
-  if (!resourceId || resourceId === 'default') return null;
+  if (isAutoScaleId(resourceId)) return null;
+  const normalized = normalizeScaleId(resourceId);
   const allOptions = Object.values(CHORD_IMPROV_RESOURCES).flat();
   const match =
-    allOptions.find((opt) => opt.id === resourceId) ||
+    allOptions.find((opt) => opt.id === normalized) ||
     getImprovOptionsForChord(degreeLabel)[0] ||
     null;
   if (!match) return null;

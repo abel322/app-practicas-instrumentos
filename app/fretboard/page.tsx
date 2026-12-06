@@ -21,6 +21,7 @@ import {
   resolveProgressionChords,
   convertCustomProgressionToDef,
   parseDegreeLabelToStep,
+  serializeProgressionStepsForStorage,
 } from '@/lib/music-theory/fretboard';
 import { getFretboardAudioEngine } from '@/lib/music-theory/fretboardAudio';
 import { InteractiveFretboard, ActiveFretNote } from '@/components/fretboard/InteractiveFretboard';
@@ -74,7 +75,7 @@ import { ScaleSystemControls } from '@/components/fretboard/ScaleSystemControls'
 import { ScalePatternExportBar } from '@/components/fretboard/ScalePatternExportBar';
 import { getImprovisationGuide } from '@/lib/music-theory/progressionImprovisationCatalog';
 import { ProgressionImprovPanel, ImprovDisplayMode } from '@/components/fretboard/ProgressionImprovPanel';
-import { findImprovResourceById } from '@/lib/music-theory/chordImprovOptions';
+import { findImprovResourceById, normalizeScaleId } from '@/lib/music-theory/chordImprovOptions';
 import { CreateProgressionModal } from '@/components/fretboard/CreateProgressionModal';
 import {
   getCustomScalePatternAction,
@@ -94,6 +95,7 @@ export interface EditableNote {
 }
 
 const FRET_EDITS_STORAGE_KEY = 'fretboard_custom_neck_edits_v1';
+const CUSTOM_PROGS_CACHE_KEY = 'fretboard_custom_progressions_v1';
 type FretEditAction = 'added' | 'diana' | 'hidden';
 type CustomFretEditsMap = Record<string, Record<string, FretEditAction>>;
 
@@ -172,6 +174,9 @@ export default function FretboardPage() {
   const [progressionSystem, setProgressionSystem] = useState<'all' | 'caged' | '3nps' | 'three_to_two'>('three_to_two');
   const [selectedThreeToTwoPattern, setSelectedThreeToTwoPattern] = useState<string>('32_p1');
   const [customProgressions, setCustomProgressions] = useState<ProgressionDef[]>([]);
+  const [progressionToast, setProgressionToast] = useState<string | null>(null);
+  const hasHydratedCustomProgsRef = useRef(false);
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [isCreateProgModalOpen, setIsCreateProgModalOpen] = useState<boolean>(false);
   const [editingProgression, setEditingProgression] = useState<ProgressionDef | null>(null);
   const [progressionNpsPatternId, setProgressionNpsPatternId] = useState<number>(1);
@@ -207,25 +212,90 @@ export default function FretboardPage() {
     }
   }, [customFretEdits]);
 
-  // Cargar progresiones personalizadas de PostgreSQL al iniciar
+  const showProgressionToast = useCallback((message: string) => {
+    setProgressionToast(message);
+    if (toastTimerRef.current) {
+      clearTimeout(toastTimerRef.current);
+    }
+    toastTimerRef.current = setTimeout(() => {
+      setProgressionToast(null);
+    }, 2200);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current) {
+        clearTimeout(toastTimerRef.current);
+      }
+    };
+  }, []);
+
+  // Cargar progresiones personalizadas de PostgreSQL al iniciar (con respaldo en localStorage)
   useEffect(() => {
     let isCancelled = false;
-    fetch('/api/progressions')
-      .then((res) => (res.ok ? res.json() : []))
-      .then((list) => {
-        if (isCancelled || !Array.isArray(list)) return;
-        const converted = list
+
+    const loadLocalFallback = () => {
+      try {
+        const cached = window.localStorage.getItem(CUSTOM_PROGS_CACHE_KEY);
+        if (!cached) return [];
+        const parsed = JSON.parse(cached);
+        if (!Array.isArray(parsed)) return [];
+        return parsed
           .filter((item) => item && item.name && Array.isArray(item.chordsJson) && item.chordsJson.length > 0)
           .map((item) => convertCustomProgressionToDef(item));
-        setCustomProgressions(converted);
+      } catch {
+        return [];
+      }
+    };
+
+    const localInitial = loadLocalFallback();
+    if (localInitial.length > 0) {
+      setCustomProgressions(localInitial);
+    }
+
+    fetch('/api/progressions')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((list) => {
+        if (isCancelled) return;
+        if (Array.isArray(list)) {
+          const converted = list
+            .filter((item) => item && item.name && Array.isArray(item.chordsJson) && item.chordsJson.length > 0)
+            .map((item) => convertCustomProgressionToDef(item));
+          // Mantener también progresiones locales creadas offline (`custom_mod_` / `custom_`)
+          const localOnly = localInitial.filter(
+            (lp) => lp.id.startsWith('custom_') && !converted.some((cp) => cp.id === lp.id)
+          );
+          setCustomProgressions([...localOnly, ...converted]);
+        }
       })
       .catch(() => {
-        // Silencioso si no hay conexión a BD
+        // Silencioso si no hay conexión a BD; se mantiene el respaldo local
+      })
+      .finally(() => {
+        if (!isCancelled) {
+          hasHydratedCustomProgsRef.current = true;
+        }
       });
     return () => {
       isCancelled = true;
     };
   }, []);
+
+  // Sincronizar respaldo en localStorage cuando cambian las progresiones personalizadas
+  useEffect(() => {
+    if (!hasHydratedCustomProgsRef.current) return;
+    try {
+      const serialized = customProgressions.map((p) => ({
+        id: p.id,
+        name: p.name.replace(/^★\s*/, ''),
+        category: p.genre || 'Personalizada',
+        chordsJson: serializeProgressionStepsForStorage(p.steps),
+      }));
+      window.localStorage.setItem(CUSTOM_PROGS_CACHE_KEY, JSON.stringify(serialized));
+    } catch {
+      // Ignorar errores de cuota de almacenamiento
+    }
+  }, [customProgressions]);
 
   const allProgressions = useMemo(() => {
     return [...customProgressions, ...PROGRESSIONS_CATALOG];
@@ -279,23 +349,94 @@ export default function FretboardPage() {
 
   const activeStepResourceId = useMemo(() => {
     if (previewBorrowedChord) {
-      return previewBorrowedChord.suggestedResourceId;
+      return normalizeScaleId(previewBorrowedChord.suggestedResourceId);
     }
     const resolved = resolveProgressionChords(activeProgression, cleanRootNote);
     const currentStep = resolved[currentProgressionStepIndex] || resolved[0];
     const overrideKey = `${selectedProgressionId}_${currentProgressionStepIndex}`;
-    return stepResourceOverrides[overrideKey] || currentStep?.assignedImprovResourceId || 'default';
+    return normalizeScaleId(
+      stepResourceOverrides[overrideKey] ||
+        currentStep?.scaleId ||
+        currentStep?.assignedImprovResourceId
+    );
   }, [activeProgression, cleanRootNote, currentProgressionStepIndex, selectedProgressionId, stepResourceOverrides, previewBorrowedChord]);
+
+  const activeProgStepScaleOverrides = useMemo(() => {
+    const result: Record<number, string> = {};
+    const prefix = `${selectedProgressionId}_`;
+    Object.entries(stepResourceOverrides).forEach(([key, val]) => {
+      if (key.startsWith(prefix)) {
+        const idx = Number(key.slice(prefix.length));
+        if (!Number.isNaN(idx)) {
+          result[idx] = val;
+        }
+      }
+    });
+    return result;
+  }, [stepResourceOverrides, selectedProgressionId]);
 
   const handleStepImprovResourceChange = useCallback(
     (stepIndex: number, resourceId: string) => {
+      const normalizedId = normalizeScaleId(resourceId);
+
+      if (previewBorrowedChord) {
+        setPreviewBorrowedChord((prev) =>
+          prev ? { ...prev, suggestedResourceId: normalizedId } : null
+        );
+        return;
+      }
+
+      const isCustomProg = Boolean(
+        activeProgression.isCustom || activeProgression.name.startsWith('★')
+      );
+
+      if (isCustomProg) {
+        const updatedSteps = activeProgression.steps.map((s, idx) =>
+          idx === stepIndex
+            ? { ...s, scaleId: normalizedId, assignedImprovResourceId: normalizedId }
+            : s
+        );
+
+        setCustomProgressions((prev) =>
+          prev.map((p) => (p.id === activeProgression.id ? { ...p, steps: updatedSteps } : p))
+        );
+
+        const overrideKey = `${activeProgression.id}_${stepIndex}`;
+        setStepResourceOverrides((prev) => {
+          if (!(overrideKey in prev)) return prev;
+          const next = { ...prev };
+          delete next[overrideKey];
+          return next;
+        });
+
+        if (!activeProgression.id.startsWith('custom_')) {
+          fetch(`/api/progressions/${encodeURIComponent(activeProgression.id)}`, {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              name: activeProgression.name.replace(/^★\s*/, ''),
+              category: activeProgression.genre || 'Personalizada',
+              chords: serializeProgressionStepsForStorage(updatedSteps),
+            }),
+          }).catch((err) => console.warn('Error auto-guardando escala en BD:', err));
+        }
+
+        showProgressionToast('Escala guardada en la progresión');
+        return;
+      }
+
       const overrideKey = `${selectedProgressionId}_${stepIndex}`;
       setStepResourceOverrides((prev) => ({
         ...prev,
-        [overrideKey]: resourceId,
+        [overrideKey]: normalizedId,
       }));
     },
-    [selectedProgressionId]
+    [
+      previewBorrowedChord,
+      activeProgression,
+      selectedProgressionId,
+      showProgressionToast,
+    ]
   );
 
   const currentImprovGuide = useMemo(() => {
@@ -369,7 +510,7 @@ export default function FretboardPage() {
 
   const handleAddBorrowedChordToProgression = useCallback(
     (chord: BorrowedChordInfo) => {
-      const newStep = parseDegreeLabelToStep(chord.degreeLabel, 2, chord.suggestedResourceId);
+      const newStep = parseDegreeLabelToStep(chord.degreeLabel, 2, chord.suggestedResourceId, true);
       const updatedSteps = [...activeProgression.steps, newStep];
       const isCustomAlready = Boolean(
         activeProgression.isCustom ||
@@ -399,16 +540,29 @@ export default function FretboardPage() {
         return [updatedProg, ...prev];
       });
 
+      if (isCustomAlready && !updatedProg.id.startsWith('custom_')) {
+        fetch(`/api/progressions/${encodeURIComponent(updatedProg.id)}`, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            name: updatedProg.name.replace(/^★\s*/, ''),
+            category: updatedProg.genre || 'Personalizada',
+            chords: serializeProgressionStepsForStorage(updatedSteps),
+          }),
+        }).catch((err) => console.warn('Error guardando acorde prestado en BD:', err));
+      }
+
       setSelectedProgressionId(updatedProgId);
       setCurrentProgressionStepIndex(updatedSteps.length - 1);
       setPreviewBorrowedChord(null);
+      showProgressionToast('Acorde prestado guardado en la progresión');
     },
-    [activeProgression]
+    [activeProgression, showProgressionToast]
   );
 
   const handleReplaceCurrentProgressionChord = useCallback(
     (chord: BorrowedChordInfo) => {
-      const newStep = parseDegreeLabelToStep(chord.degreeLabel, 2, chord.suggestedResourceId);
+      const newStep = parseDegreeLabelToStep(chord.degreeLabel, 2, chord.suggestedResourceId, true);
       const updatedSteps = [...activeProgression.steps];
       updatedSteps[currentProgressionStepIndex] = newStep;
       const isCustomAlready = Boolean(
@@ -439,10 +593,23 @@ export default function FretboardPage() {
         return [updatedProg, ...prev];
       });
 
+      if (isCustomAlready && !updatedProg.id.startsWith('custom_')) {
+        fetch(`/api/progressions/${encodeURIComponent(updatedProg.id)}`, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            name: updatedProg.name.replace(/^★\s*/, ''),
+            category: updatedProg.genre || 'Personalizada',
+            chords: serializeProgressionStepsForStorage(updatedSteps),
+          }),
+        }).catch((err) => console.warn('Error reemplazando acorde en BD:', err));
+      }
+
       setSelectedProgressionId(updatedProgId);
       setPreviewBorrowedChord(null);
+      showProgressionToast('Acorde prestado guardado en la progresión');
     },
-    [activeProgression, currentProgressionStepIndex]
+    [activeProgression, currentProgressionStepIndex, showProgressionToast]
   );
 
   const config = INSTRUMENTS[instrument];
@@ -1497,6 +1664,13 @@ export default function FretboardPage() {
             role: meta.role,
           });
         });
+
+        // Restringir Notas Diana a aquellas que pertenecen a la escala/pentatónica seleccionada
+        for (const pitch of Array.from(chordNoteMap.keys())) {
+          if (!scaleNoteMap.has(pitch)) {
+            chordNoteMap.delete(pitch);
+          }
+        }
       } else {
         const scaleNotes = getScaleNoteList(cleanStepRoot, guide.primaryMode.scaleKey);
         scaleNotes.forEach((sn) => {
@@ -1589,7 +1763,7 @@ export default function FretboardPage() {
           const chordMatch = chordNoteMap.get(pitch);
           const scaleMatch = scaleNoteMap.get(pitch);
 
-          if (improvMode === 'chord_tones' || (customResource && customResource.type === 'arpeggio' && improvMode !== 'both')) {
+          if (improvMode === 'chord_tones' || (customResource && customResource.type === 'arpeggio')) {
             if (chordMatch) {
               stringCandidates.push({
                 fret,
@@ -2042,7 +2216,7 @@ export default function FretboardPage() {
 
       return nextIdx;
     });
-  }, [activeProgression, rootNote]);
+  }, [activeProgression, cleanRootNote]);
 
   const prevProgressionStep = useCallback(() => {
     const prog = activeProgression;
@@ -2260,7 +2434,10 @@ export default function FretboardPage() {
             setSelectedProgressionId(id);
           }}
           progressionPlaying={progressionPlaying}
-          onToggleProgressionPlay={() => setProgressionPlaying((prev) => !prev)}
+          onToggleProgressionPlay={() => {
+            setPreviewBorrowedChord(null);
+            setProgressionPlaying((prev) => !prev);
+          }}
           onNextProgressionStep={() => {
             setPreviewBorrowedChord(null);
             advanceProgressionStep();
@@ -2280,6 +2457,7 @@ export default function FretboardPage() {
           onOpenCreateModal={handleOpenCreateModal}
           onEditProgression={handleEditProgression}
           onDeleteProgression={handleDeleteProgression}
+          stepScaleOverrides={activeProgStepScaleOverrides}
         />
 
         {/* 3.0.1 Panel Unificado de Guía de Improvisación + Intercambio Modal (Pestaña Progresiones) */}
@@ -2486,12 +2664,27 @@ export default function FretboardPage() {
           onUpdated={(updated) => {
             const def = convertCustomProgressionToDef(updated);
             setCustomProgressions((prev) => prev.map((p) => (p.id === def.id ? def : p)));
+            setStepResourceOverrides((prev) => {
+              const prefix = `${def.id}_`;
+              const next: Record<string, string> = {};
+              Object.entries(prev).forEach(([k, v]) => {
+                if (!k.startsWith(prefix)) next[k] = v;
+              });
+              return next;
+            });
             setSelectedProgressionId(def.id);
             setCurrentProgressionStepIndex((prev) =>
               Math.min(prev, Math.max(0, def.steps.length - 1))
             );
+            showProgressionToast('Progresión actualizada');
           }}
         />
+
+        {progressionToast && (
+          <div className="fixed bottom-4 left-1/2 -translate-x-1/2 z-50 px-3.5 py-2 rounded-xl bg-slate-900/95 border border-cyan-500/50 text-cyan-300 text-xs font-bold shadow-xl backdrop-blur-md pointer-events-none">
+            💾 {progressionToast}
+          </div>
+        )}
       </main>
     </div>
   );

@@ -3,7 +3,11 @@
 import React, { useState } from 'react';
 import { Target, Music, Shuffle, ChevronDown, ChevronUp } from 'lucide-react';
 import { ChordImprovisationGuide } from '@/lib/music-theory/progressionImprovisationCatalog';
-import { getImprovOptionsForChord } from '@/lib/music-theory/chordImprovOptions';
+import {
+  getImprovOptionsForChord,
+  findImprovResourceById,
+  normalizeScaleId,
+} from '@/lib/music-theory/chordImprovOptions';
 import { THREE_TO_TWO_PATTERNS } from '@/lib/music-theory/threeToTwoSystem';
 import { CAGED_BASE_BOXES, THREE_NPS_BASE_PATTERNS } from '@/lib/music-theory/scaleSystems';
 import { ModalInterchangePanel } from '@/components/fretboard/ModalInterchangePanel';
@@ -56,10 +60,17 @@ export function ProgressionImprovPanel({
 
   if (!currentChord) return null;
 
-  const options = getImprovOptionsForChord(currentChord.chordName || currentChord.degreeRoman);
+  const options = getImprovOptionsForChord(currentChord.degreeRoman || currentChord.chordName);
   const scalesList = options.filter((o) => o.type === 'scale');
   const pentatonicsList = options.filter((o) => o.type === 'pentatonic');
   const arpeggiosList = options.filter((o) => o.type === 'arpeggio');
+
+  const normalizedSelected = normalizeScaleId(selectedResourceId);
+  const isMissingOption =
+    normalizedSelected !== 'auto' && !options.some((o) => o.id === normalizedSelected);
+  const fallbackOption = isMissingOption
+    ? findImprovResourceById(normalizedSelected, currentChord.degreeRoman || currentChord.chordName)
+    : null;
 
   const isTargetOnly = improvMode === 'chord_tones';
 
@@ -76,12 +87,15 @@ export function ProgressionImprovPanel({
 
         {onResourceIdChange && (
           <select
-            value={selectedResourceId || 'default'}
+            value={normalizedSelected}
             onChange={(e) => onResourceIdChange(e.target.value)}
             className="flex-1 min-w-[140px] h-8 bg-slate-950 border border-slate-700/80 text-xs text-amber-300 font-bold rounded-xl px-2 focus:outline-none focus:border-cyan-400 cursor-pointer truncate"
             title="Elegir Escala, Modo Griego, Pentatónica o Arpegio para este acorde"
           >
-            <option value="default">💡 Auto ({currentChord.primaryMode.name})</option>
+            <option value="auto">💡 Auto ({currentChord.primaryMode.name})</option>
+            {fallbackOption && (
+              <option value={normalizedSelected}>🎼 {fallbackOption.name}</option>
+            )}
             {scalesList.length > 0 && (
               <optgroup label="🎼 Modos Griegos y Escalas">
                 {scalesList.map((res) => (

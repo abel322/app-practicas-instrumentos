@@ -7,6 +7,7 @@ import {
   getPitchClass,
   DISPLAY_ROOTS as DIATONIC_DISPLAY_ROOTS,
 } from '@/lib/music/diatonicSpelling';
+import { normalizeScaleId } from './chordImprovOptions';
 
 export type InstrumentType = 'guitar_6' | 'bass_4' | 'bass_5';
 
@@ -903,7 +904,9 @@ export interface ProgressionStep {
   semitoneOffset: number;
   chordKey: ChordKey;
   bars: number;
+  scaleId?: string;
   assignedImprovResourceId?: string;
+  isBorrowed?: boolean;
 }
 
 export interface ProgressionDef {
@@ -1024,20 +1027,24 @@ const DEGREE_MAPPING: Record<string, { semitoneOffset: number; chordKey: ChordKe
 export function parseDegreeLabelToStep(
   degreeLabel: string,
   bars: number = 2,
-  assignedImprovResourceId?: string
+  scaleOrResourceId?: string,
+  isBorrowed?: boolean
 ): ProgressionStep {
   const mapped = DEGREE_MAPPING[degreeLabel] || {
     semitoneOffset: 0,
     chordKey: 'major' as ChordKey,
     name: `Grado ${degreeLabel}`,
   };
+  const normalizedScale = normalizeScaleId(scaleOrResourceId);
   return {
     roman: degreeLabel,
     name: mapped.name,
     semitoneOffset: mapped.semitoneOffset,
     chordKey: mapped.chordKey,
     bars: bars || 2,
-    assignedImprovResourceId: assignedImprovResourceId || 'default',
+    scaleId: normalizedScale,
+    assignedImprovResourceId: normalizedScale,
+    ...(isBorrowed ? { isBorrowed: true } : {}),
   };
 }
 
@@ -1048,9 +1055,15 @@ export function convertCustomProgressionToDef(record: {
   chordsJson: any;
 }): ProgressionDef {
   const rawChords = Array.isArray(record.chordsJson) ? record.chordsJson : [];
-  const steps: ProgressionStep[] = rawChords.map((c: any) =>
-    parseDegreeLabelToStep(c.degreeLabel || 'I', Number(c.bars) || 2, c.assignedImprovResourceId)
-  );
+  const steps: ProgressionStep[] = rawChords.map((c: any) => {
+    if (typeof c === 'string') {
+      return parseDegreeLabelToStep(c, 2, 'auto');
+    }
+    const degreeLabel = c?.degreeLabel || c?.degree || c?.roman || 'I';
+    const bars = Number(c?.bars) || 2;
+    const rawScale = c?.scaleId || c?.modeId || c?.assignedImprovResourceId || 'auto';
+    return parseDegreeLabelToStep(degreeLabel, bars, rawScale, Boolean(c?.isBorrowed));
+  });
   return {
     id: record.id,
     name: `★ ${record.name}`,
@@ -1060,6 +1073,20 @@ export function convertCustomProgressionToDef(record: {
     steps: steps.length > 0 ? steps : [parseDegreeLabelToStep('Imaj7', 2)],
     isCustom: true,
   };
+}
+
+export function serializeProgressionStepsForStorage(steps: ProgressionStep[]) {
+  return steps.map((s) => {
+    const scaleId = normalizeScaleId(s.scaleId ?? s.assignedImprovResourceId);
+    return {
+      degreeLabel: s.roman,
+      degree: s.roman,
+      bars: s.bars || 2,
+      scaleId,
+      assignedImprovResourceId: scaleId,
+      ...(s.isBorrowed ? { isBorrowed: true } : {}),
+    };
+  });
 }
 
 // Resolver los acordes reales de una progresión según la tonalidad elegida (Ortografía Diatónica Limpia Cero ## / bb)
@@ -1074,7 +1101,9 @@ export function resolveProgressionChords(
   chordName: string;
   fullChordLabel: string;
   bars: number;
+  scaleId: string;
   assignedImprovResourceId?: string;
+  isBorrowed?: boolean;
 }[] {
   const cleanKeyRoot = resolveCleanKeyRoot(keyRoot);
   const rootIdx = getPitchClass(cleanKeyRoot);
@@ -1091,6 +1120,7 @@ export function resolveProgressionChords(
             ? '7'
             : step.chordKey
       }`;
+    const resolvedScaleId = normalizeScaleId(step.scaleId ?? step.assignedImprovResourceId);
 
     return {
       roman: step.roman,
@@ -1100,7 +1130,9 @@ export function resolveProgressionChords(
       chordName: chordDef.name,
       fullChordLabel,
       bars: step.bars,
-      assignedImprovResourceId: step.assignedImprovResourceId,
+      scaleId: resolvedScaleId,
+      assignedImprovResourceId: resolvedScaleId,
+      isBorrowed: step.isBorrowed,
     };
   });
 }
