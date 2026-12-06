@@ -63,8 +63,8 @@ export function ProgressionImprovPanel({
   if (!currentChord) return null;
 
   const options = getImprovOptionsForChord(currentChord.degreeRoman || currentChord.chordName);
-  const scalesList = options.filter((o) => o.type === 'scale');
-  const pentatonicsList = options.filter((o) => o.type === 'pentatonic');
+  const scalesList = options.filter((o) => o.type === 'scale' && !o.id.includes('blues'));
+  const pentatonicsList = options.filter((o) => o.type === 'pentatonic' || o.id.includes('blues'));
   const arpeggiosList = options.filter((o) => o.type === 'arpeggio');
 
   const normalizedSelected = normalizeScaleId(selectedResourceId);

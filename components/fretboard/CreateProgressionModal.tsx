@@ -285,8 +285,12 @@ export function CreateProgressionModal({
                 {chords.map((chord, idx) => {
                   const options = getImprovOptionsForChord(chord.degreeLabel);
                   const currentScaleId = normalizeScaleId(chord.scaleId ?? chord.assignedImprovResourceId);
-                  const scalesList = options.filter((o) => o.type === 'scale');
-                  const pentatonicsList = options.filter((o) => o.type === 'pentatonic');
+                  const scalesList = options.filter(
+                    (o) => o.type === 'scale' && !o.id.includes('blues')
+                  );
+                  const pentatonicsList = options.filter(
+                    (o) => o.type === 'pentatonic' || o.id.includes('blues')
+                  );
                   const arpeggiosList = options.filter((o) => o.type === 'arpeggio');
                   const isMissingFromOptions =
                     currentScaleId !== 'auto' && !options.some((o) => o.id === currentScaleId);

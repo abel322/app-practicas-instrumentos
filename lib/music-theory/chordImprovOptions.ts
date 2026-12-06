@@ -151,6 +151,38 @@ export const CHORD_IMPROV_RESOURCES: Record<'minor' | 'dominant' | 'major' | 'di
       description: 'Color diatónico natural de dominante para acordes V7.',
     },
     {
+      id: 'ionian',
+      name: 'Modo Jónico (Mayor Natural)',
+      type: 'scale',
+      tag: 'Mayor Brillante',
+      intervals: [
+        { label: 'R', semitones: 0 },
+        { label: '2', semitones: 2 },
+        { label: '3', semitones: 4 },
+        { label: '4', semitones: 5 },
+        { label: '5', semitones: 7 },
+        { label: '6', semitones: 9 },
+        { label: '7', semitones: 11 },
+      ],
+      description: 'Escala mayor natural del acorde V (útil en contextos Pop, Rock y tríada mayor).',
+    },
+    {
+      id: 'lydian',
+      name: 'Modo Lidio (#11)',
+      type: 'scale',
+      tag: 'Color Moderno',
+      intervals: [
+        { label: 'R', semitones: 0 },
+        { label: '2', semitones: 2 },
+        { label: '3', semitones: 4 },
+        { label: '#4', semitones: 6 },
+        { label: '5', semitones: 7 },
+        { label: '6', semitones: 9 },
+        { label: '7', semitones: 11 },
+      ],
+      description: 'Color luminoso sin choque de 4ª justa sobre tríadas mayores.',
+    },
+    {
       id: 'lydian_dominant',
       name: 'Modo Lidio Dominante (#11)',
       type: 'scale',
@@ -232,10 +264,65 @@ export const CHORD_IMPROV_RESOURCES: Record<'minor' | 'dominant' | 'major' | 'di
       description: 'Escala simétrica de 8 notas para acordes 7(♭9, #9, 13).',
     },
     {
+      id: 'major_pentatonic',
+      name: 'Pentatónica Mayor',
+      type: 'pentatonic',
+      tag: 'Pop / Rock / Country',
+      intervals: [
+        { label: 'R', semitones: 0 },
+        { label: '2', semitones: 2 },
+        { label: '3', semitones: 4 },
+        { label: '5', semitones: 7 },
+        { label: '6', semitones: 9 },
+      ],
+      description: '5 notas melódicas limpias (R, 2, 3, 5, 6) sobre el grado V o acorde dominante.',
+    },
+    {
+      id: 'major_blues',
+      name: 'Escala Blues Mayor',
+      type: 'scale',
+      tag: 'Blue Note (♭3)',
+      intervals: [
+        { label: 'R', semitones: 0 },
+        { label: '2', semitones: 2 },
+        { label: 'b3', semitones: 3 },
+        { label: '3', semitones: 4 },
+        { label: '5', semitones: 7 },
+        { label: '6', semitones: 9 },
+      ],
+      description: 'Pentatónica mayor con la 3ª menor (♭3) de paso para fraseo country/blues.',
+    },
+    {
+      id: 'minor_pentatonic',
+      name: 'Pentatónica Menor',
+      type: 'pentatonic',
+      tag: 'Blues Rock',
+      intervals: [
+        { label: 'R', semitones: 0 },
+        { label: 'b3', semitones: 3 },
+        { label: '4', semitones: 5 },
+        { label: '5', semitones: 7 },
+        { label: 'b7', semitones: 10 },
+      ],
+      description: 'Sonido agresivo de Blues Rock combinando ♭3 y ♭7 sobre el acorde V.',
+    },
+    {
+      id: 'major_triad_arpeggio',
+      name: 'Arpegio Tríada Mayor',
+      type: 'arpeggio',
+      tag: '1 - 3 - 5',
+      intervals: [
+        { label: 'R', semitones: 0 },
+        { label: '3', semitones: 4 },
+        { label: '5', semitones: 7 },
+      ],
+      description: 'Tríada pura (R, 3, 5) ideal para grado V sin 7ª en Pop, Rock y Worship.',
+    },
+    {
       id: 'dom7_arpeggio',
       name: 'Arpegio Dominante 7',
       type: 'arpeggio',
-      tag: 'Diana Exacta',
+      tag: '1 - 3 - 5 - ♭7',
       intervals: [
         { label: 'R', semitones: 0 },
         { label: '3', semitones: 4 },
@@ -434,6 +521,8 @@ export const IMPROV_SHORT_LABELS: Record<string, string> = {
   altered: 'Alterada',
   mixolydian_b6: 'Mixolidio ♭6',
   half_whole_diminished: 'Dism. ½-1',
+  major_blues: 'Blues Mayor',
+  major_triad_arpeggio: 'Tríada Mayor',
   dom7_arpeggio: 'Arp. 7',
   ionian: 'Jónico',
   lydian: 'Lidio',
@@ -486,9 +575,14 @@ export function getImprovOptionsForChord(degreeOrChord: string): ImprovResourceO
     return CHORD_IMPROV_RESOURCES.minor;
   }
 
-  // Acorde Dominante: contiene 7, 9, 13, alt o V sin ser maj ni m7/min
+  // Acorde Dominante: contiene 7, 9, 13, alt, sus o V sin ser maj ni m7/min
   if (
-    (clean.includes('7') || clean.includes('9') || clean.includes('13') || clean.includes('alt') || clean.startsWith('v')) &&
+    (clean.includes('7') ||
+      clean.includes('9') ||
+      clean.includes('13') ||
+      clean.includes('alt') ||
+      clean.includes('sus') ||
+      clean.startsWith('v')) &&
     !clean.includes('maj') &&
     !clean.includes('m7') &&
     !clean.includes('min') &&

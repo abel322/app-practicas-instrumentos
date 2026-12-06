@@ -1698,7 +1698,8 @@ export default function FretboardPage() {
 
       const notes: ActiveFretNote[] = [];
       const cleanRootPitch = getPitchClass(cleanStepRoot);
-      const isPentatonic = customResource?.type === 'pentatonic';
+      const isPentatonic =
+        customResource?.type === 'pentatonic' && customResource.intervals.length === 5;
 
       // Flujo dedicado para Pentatónicas en 5 Cajas (2 notas por cuerda exactas)
       if (isPentatonic && progressionSystem !== 'all' && customResource) {

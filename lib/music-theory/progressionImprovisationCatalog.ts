@@ -132,7 +132,12 @@ export function getImprovisationGuide(
         scaleNotes: buildScaleNotes(chordRoot, SCALES_CATALOG.pentatonic_major.intervals),
       },
     ];
-  } else if (/^iv/i.test(normalizedRoman) && (normalizedRoman.includes('m') || chordSymbol.includes('m'))) {
+  } else if (
+    normalizedRoman === 'iv' ||
+    normalizedRoman === 'iv7' ||
+    /^ivm/i.test(normalizedRoman) ||
+    (/^iv/i.test(normalizedRoman) && (normalizedRoman.includes('m') || chordSymbol.includes('m')))
+  ) {
     scaleKey = 'dorian';
     modeLabel = `${chordRoot} Dórico (IVm Eólico)`;
     description = 'Subdominante menor clásica de intercambio modal (cadencia plagal ivm → I).';
@@ -144,6 +149,50 @@ export function getImprovisationGuide(
       {
         name: `Modo Eólico de ${chordRoot}`,
         scaleNotes: buildScaleNotes(chordRoot, SCALES_CATALOG.minor_natural.intervals),
+      },
+    ];
+  } else if (
+    normalizedRoman === 'v' ||
+    normalizedRoman === 'vm7' ||
+    /^vm/i.test(normalizedRoman)
+  ) {
+    scaleKey = 'dorian';
+    modeLabel = `${chordRoot} Dórico (Vm7)`;
+    description = 'Quinto grado menor de intercambio Dórico / Mixolidio.';
+    alternatives = [
+      {
+        name: `Pentatónica Menor de ${chordRoot}`,
+        scaleNotes: buildScaleNotes(chordRoot, SCALES_CATALOG.pentatonic_minor.intervals),
+      },
+    ];
+  } else if (/^iii/i.test(normalizedRoman)) {
+    scaleKey = 'phrygian';
+    modeLabel = `${chordRoot} Frigio`;
+    description = 'Color modal con 2ª menor; funciona como sustituto expresivo de la tónica.';
+    alternatives = [
+      {
+        name: `Pentatónica Menor de ${chordRoot}`,
+        scaleNotes: buildScaleNotes(chordRoot, SCALES_CATALOG.pentatonic_minor.intervals),
+      },
+    ];
+  } else if (/^II7$/i.test(normalizedRoman)) {
+    scaleKey = 'mixolydian';
+    modeLabel = `${chordRoot} Mixolidio (V/V)`;
+    description = 'Dominante secundario del quinto grado (II7).';
+    alternatives = [
+      {
+        name: `Pentatónica Mayor de ${chordRoot}`,
+        scaleNotes: buildScaleNotes(chordRoot, SCALES_CATALOG.pentatonic_major.intervals),
+      },
+    ];
+  } else if (/^IImaj7$/i.test(normalizedRoman)) {
+    scaleKey = 'lydian';
+    modeLabel = `${chordRoot} Lidio (II Lidio)`;
+    description = 'Segundo grado mayor de intercambio modal Lidio.';
+    alternatives = [
+      {
+        name: `Pentatónica Mayor de ${chordRoot}`,
+        scaleNotes: buildScaleNotes(chordRoot, SCALES_CATALOG.pentatonic_major.intervals),
       },
     ];
   } else if (/^ii/i.test(normalizedRoman)) {
@@ -160,6 +209,16 @@ export function getImprovisationGuide(
         scaleNotes: buildScaleNotes(chordRoot, SCALES_CATALOG.blues.intervals),
       },
     ];
+  } else if (/^vi/i.test(normalizedRoman)) {
+    scaleKey = 'minor_natural';
+    modeLabel = `${chordRoot} Eólico (Menor Natural)`;
+    description = 'Relativo menor expresivo y lírico; conecta con fluidez hacia el ii7 o IV.';
+    alternatives = [
+      {
+        name: `Pentatónica Menor de ${chordRoot}`,
+        scaleNotes: buildScaleNotes(chordRoot, SCALES_CATALOG.pentatonic_minor.intervals),
+      },
+    ];
   } else if (/^V/i.test(normalizedRoman)) {
     scaleKey = 'mixolydian';
     modeLabel = `${chordRoot} Mixolidio`;
@@ -173,16 +232,6 @@ export function getImprovisationGuide(
       {
         name: `Blues Dominante de ${chordRoot}`,
         scaleNotes: buildScaleNotes(chordRoot, SCALES_CATALOG.blues.intervals),
-      },
-    ];
-  } else if (/^vi/i.test(normalizedRoman)) {
-    scaleKey = 'minor_natural';
-    modeLabel = `${chordRoot} Eólico (Menor Natural)`;
-    description = 'Relativo menor expresivo y lírico; conecta con fluidez hacia el ii7 o IV.';
-    alternatives = [
-      {
-        name: `Pentatónica Menor de ${chordRoot}`,
-        scaleNotes: buildScaleNotes(chordRoot, SCALES_CATALOG.pentatonic_minor.intervals),
       },
     ];
   } else if (/^IV/i.test(normalizedRoman)) {
@@ -207,16 +256,6 @@ export function getImprovisationGuide(
         },
       ];
     }
-  } else if (/^iii/i.test(normalizedRoman)) {
-    scaleKey = 'phrygian';
-    modeLabel = `${chordRoot} Frigio`;
-    description = 'Color modal con 2ª menor; funciona como sustituto expresivo de la tónica.';
-    alternatives = [
-      {
-        name: `Pentatónica Menor de ${chordRoot}`,
-        scaleNotes: buildScaleNotes(chordRoot, SCALES_CATALOG.pentatonic_minor.intervals),
-      },
-    ];
   } else if (/^I7$/i.test(normalizedRoman)) {
     scaleKey = 'mixolydian';
     modeLabel = `${chordRoot} Mixolidio / Blues`;
