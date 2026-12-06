@@ -9,6 +9,8 @@ export interface FretboardNoteNodeProps {
   fingerNumber?: number;
   fingerAssignment?: { finger: number; isStretch?: boolean; stretchType?: 'backward' | 'forward' };
   isRoot: boolean;
+  isChordTone?: boolean;
+  isScaleTone?: boolean;
   displayMode: NoteDisplayMode | 'intervals' | 'note' | 'degree' | 'finger';
   isInActiveBox?: boolean;
   isGhost?: boolean;
@@ -25,6 +27,8 @@ export function FretboardNoteNode({
   fingerNumber,
   fingerAssignment,
   isRoot,
+  isChordTone = false,
+  isScaleTone = false,
   displayMode,
   isInActiveBox = true,
   isGhost = false,
@@ -64,10 +68,14 @@ export function FretboardNoteNode({
         className={`w-[27px] h-[27px] sm:w-[29px] sm:h-[29px] rounded-full flex items-center justify-center transition-all shadow-sm ${
           isHighlighted
             ? isRoot
-              ? 'bg-[#FFCC00] text-slate-950 font-black ring-4 ring-cyan-400 shadow-[0_0_20px_rgba(34,211,238,1)] scale-115 z-40 animate-pulse'
+              ? 'bg-gradient-to-br from-orange-500 to-amber-400 text-slate-950 font-black ring-4 ring-cyan-400 shadow-[0_0_20px_rgba(34,211,238,1)] scale-115 z-40 animate-pulse'
               : 'bg-cyan-400 text-slate-950 font-black ring-4 ring-cyan-300 shadow-[0_0_18px_rgba(34,211,238,1)] scale-115 z-40 animate-pulse'
             : isRoot
-            ? 'bg-[#FFCC00] text-slate-950 font-black ring-2 ring-amber-300/70 scale-105 z-20 shadow-md'
+            ? 'bg-gradient-to-br from-orange-500 to-amber-400 text-slate-950 font-black ring-2 ring-orange-200/90 scale-105 z-20 shadow-[0_0_10px_rgba(249,115,22,0.55)]'
+            : isChordTone
+            ? 'bg-[#FFCC00] text-slate-950 font-black ring-2 ring-amber-100/90 z-20 shadow-md'
+            : isScaleTone
+            ? 'bg-sky-500 text-white font-bold border border-cyan-200/80 hover:bg-sky-400 z-10 shadow-sm'
             : isInActiveBox
             ? 'bg-slate-700/90 text-white font-bold border border-slate-500/50 hover:bg-slate-600 z-10'
             : 'bg-slate-800/60 text-slate-400 border border-slate-700/40 text-[10px]'

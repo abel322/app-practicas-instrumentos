@@ -34,6 +34,7 @@ interface ProgressionImprovPanelProps {
   onSelectBorrowedChord?: (chord: BorrowedChordInfo) => void;
   onAddBorrowedChordToProgression?: (chord: BorrowedChordInfo) => void;
   onReplaceCurrentProgressionChord?: (chord: BorrowedChordInfo) => void;
+  isPentatonicScale?: boolean;
 }
 
 export function ProgressionImprovPanel({
@@ -55,6 +56,7 @@ export function ProgressionImprovPanel({
   onSelectBorrowedChord,
   onAddBorrowedChordToProgression,
   onReplaceCurrentProgressionChord,
+  isPentatonicScale = false,
 }: ProgressionImprovPanelProps) {
   const [isModalInterchangeOpen, setIsModalInterchangeOpen] = useState(false);
 
@@ -148,7 +150,7 @@ export function ProgressionImprovPanel({
         )}
       </div>
 
-      {/* FILA 2: Digitación (Mástil | CAGED | 3NPS | 3 a 2) + Posiciones (P1..P7 / Caja 1..5) + Vista (Diana | Escala) */}
+      {/* FILA 2: Digitación (Mástil | CAGED / 5 Cajas | 3NPS | 3 a 2) + Posiciones + Vista (Solo Acorde | Escala Completa) */}
       <div className="flex flex-wrap items-center justify-between gap-1.5 pt-1 border-t border-slate-800/70">
         {onProgressionSystemChange && (
           <div className="inline-flex p-0.5 bg-slate-950 rounded-xl border border-slate-800 text-[11px] items-center shrink-0">
@@ -167,39 +169,56 @@ export function ProgressionImprovPanel({
               type="button"
               onClick={() => onProgressionSystemChange('caged')}
               className={`px-2 py-0.5 rounded-lg font-bold transition-all ${
-                progressionSystem === 'caged'
+                progressionSystem === 'caged' || (isPentatonicScale && progressionSystem !== 'all')
                   ? 'bg-cyan-500 text-slate-950 font-black shadow-sm'
                   : 'text-slate-400 hover:text-white'
               }`}
+              title={isPentatonicScale ? '5 Cajas Pentatónicas (2 notas por cuerda)' : '5 Cajas CAGED'}
             >
-              CAGED
+              {isPentatonicScale ? '5 Cajas' : 'CAGED'}
             </button>
             <button
               type="button"
+              disabled={isPentatonicScale}
               onClick={() => onProgressionSystemChange('3nps')}
               className={`px-2 py-0.5 rounded-lg font-bold transition-all ${
-                progressionSystem === '3nps'
+                isPentatonicScale
+                  ? 'opacity-40 cursor-not-allowed text-slate-500'
+                  : progressionSystem === '3nps'
                   ? 'bg-purple-600 text-white font-black shadow-sm'
                   : 'text-slate-400 hover:text-white'
               }`}
+              title={
+                isPentatonicScale
+                  ? 'Pentatónicas usan 5 Cajas (2 notas/cuerda) o Mástil'
+                  : 'Patrones 3 Notas por Cuerda (3NPS)'
+              }
             >
               3NPS
             </button>
             <button
               type="button"
+              disabled={isPentatonicScale}
               onClick={() => onProgressionSystemChange('three_to_two')}
               className={`px-2 py-0.5 rounded-lg font-bold transition-all ${
-                progressionSystem === 'three_to_two'
+                isPentatonicScale
+                  ? 'opacity-40 cursor-not-allowed text-slate-500'
+                  : progressionSystem === 'three_to_two'
                   ? 'bg-amber-400 text-slate-950 font-black shadow-sm'
                   : 'text-amber-400/80 hover:text-amber-300'
               }`}
+              title={
+                isPentatonicScale
+                  ? 'Pentatónicas usan 5 Cajas (2 notas/cuerda) o Mástil'
+                  : 'Patrones ergonómicos 3 a 2'
+              }
             >
               3 a 2
             </button>
           </div>
         )}
 
-        {/* Toggle compacto de vista: Diana | Escala */}
+        {/* Toggle compacto de vista: Solo Acorde | Escala Completa */}
         <div className="inline-flex p-0.5 bg-slate-950 rounded-xl border border-slate-800 text-[11px] shrink-0 ml-auto sm:ml-0">
           <button
             type="button"
@@ -209,10 +228,10 @@ export function ProgressionImprovPanel({
                 ? 'bg-amber-400 text-slate-950 font-black shadow-sm'
                 : 'text-slate-400 hover:text-white'
             }`}
-            title="Mostrar solo Notas Diana (arpegio del acorde)"
+            title="Mostrar únicamente los tonos del acorde activo (Notas Diana)"
           >
             <Target className="w-3 h-3" />
-            <span>Diana</span>
+            <span>Solo Acorde</span>
           </button>
           <button
             type="button"
@@ -222,38 +241,39 @@ export function ProgressionImprovPanel({
                 ? 'bg-cyan-500 text-slate-950 font-black shadow-sm'
                 : 'text-slate-400 hover:text-white'
             }`}
-            title="Mostrar Escala completa destacando Notas Diana"
+            title="Mostrar todas las notas de la escala seleccionada destacando tónica y tonos del acorde"
           >
             <Music className="w-3 h-3" />
-            <span>Escala</span>
+            <span>Escala Completa</span>
           </button>
         </div>
 
-        {/* Botones de Posición Contextuales (CAGED / 3NPS / 3 a 2) */}
-        {progressionSystem === 'caged' && onSelectCagedBoxId && (
-          <div className="flex items-center gap-1 overflow-x-auto no-scrollbar w-full sm:w-auto">
-            {CAGED_BASE_BOXES.map((box) => {
-              const isSelected = activeCagedBoxId === box.id;
-              return (
-                <button
-                  key={box.id}
-                  type="button"
-                  onClick={() => onSelectCagedBoxId(box.id)}
-                  className={`shrink-0 px-2 py-0.5 rounded-lg text-[10px] font-mono font-bold transition-all ${
-                    isSelected
-                      ? 'bg-cyan-500 text-slate-950 font-black shadow-sm ring-1 ring-cyan-300'
-                      : 'bg-slate-950/90 text-cyan-300/80 hover:bg-slate-800 border border-cyan-900/40 hover:text-white'
-                  }`}
-                  title={box.shortLabel}
-                >
-                  Caja {box.id}
-                </button>
-              );
-            })}
-          </div>
-        )}
+        {/* Botones de Posición Contextuales (CAGED / 5 Cajas / 3NPS / 3 a 2) */}
+        {(progressionSystem === 'caged' || (isPentatonicScale && progressionSystem !== 'all')) &&
+          onSelectCagedBoxId && (
+            <div className="flex items-center gap-1 overflow-x-auto no-scrollbar w-full sm:w-auto">
+              {CAGED_BASE_BOXES.map((box) => {
+                const isSelected = activeCagedBoxId === box.id;
+                return (
+                  <button
+                    key={box.id}
+                    type="button"
+                    onClick={() => onSelectCagedBoxId(box.id)}
+                    className={`shrink-0 px-2 py-0.5 rounded-lg text-[10px] font-mono font-bold transition-all ${
+                      isSelected
+                        ? 'bg-cyan-500 text-slate-950 font-black shadow-sm ring-1 ring-cyan-300'
+                        : 'bg-slate-950/90 text-cyan-300/80 hover:bg-slate-800 border border-cyan-900/40 hover:text-white'
+                    }`}
+                    title={isPentatonicScale ? `Caja Pentatónica ${box.id}` : box.shortLabel}
+                  >
+                    Caja {box.id}
+                  </button>
+                );
+              })}
+            </div>
+          )}
 
-        {progressionSystem === '3nps' && onSelectNpsPatternId && (
+        {!isPentatonicScale && progressionSystem === '3nps' && onSelectNpsPatternId && (
           <div className="flex items-center gap-1 overflow-x-auto no-scrollbar w-full sm:w-auto">
             {THREE_NPS_BASE_PATTERNS.map((pat) => {
               const isSelected = activeNpsPatternId === pat.id;
@@ -276,7 +296,7 @@ export function ProgressionImprovPanel({
           </div>
         )}
 
-        {progressionSystem === 'three_to_two' && onSelectThreeToTwoPattern && (
+        {!isPentatonicScale && progressionSystem === 'three_to_two' && onSelectThreeToTwoPattern && (
           <div className="flex items-center gap-1 overflow-x-auto no-scrollbar w-full sm:w-auto">
             {THREE_TO_TWO_PATTERNS.map((p) => {
               const isSelected = (selectedThreeToTwoPattern || '32_p1') === p.id;

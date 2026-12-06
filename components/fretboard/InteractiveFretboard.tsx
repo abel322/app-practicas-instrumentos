@@ -29,6 +29,8 @@ export interface ActiveFretNote {
   midi: number;
   isDimmed?: boolean;
   isTargetTone?: boolean;
+  isChordTone?: boolean;
+  isScaleTone?: boolean;
   isShiftPoint?: boolean;
 }
 
@@ -980,9 +982,15 @@ export const InteractiveFretboard: React.FC<InteractiveFretboardProps> = ({
                 fingerAssignment={activeItem.fingerAssignment}
                 isRoot={
                   activeItem.role === 'root' ||
-                  activeItem.interval === 'R' ||
-                  !!activeItem.isTargetTone
+                  activeItem.interval === 'R'
                 }
+                isChordTone={
+                  Boolean(activeItem.isChordTone) ||
+                  (Boolean(activeItem.isTargetTone) &&
+                    activeItem.role !== 'root' &&
+                    activeItem.interval !== 'R')
+                }
+                isScaleTone={Boolean(activeItem.isScaleTone)}
                 displayMode={displayMode}
                 isInActiveBox={!activeItem.isDimmed}
                 isHighlighted={isStepActive}
@@ -1323,24 +1331,45 @@ export const InteractiveFretboard: React.FC<InteractiveFretboardProps> = ({
       {/* Leyenda inferior solo en modo ventana */}
       {!isFullscreen && (
         <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2 text-[11px] backdrop-blur-md border-t border-slate-800/80 bg-[#16161a]">
-          <div className="flex flex-wrap items-center gap-2.5">
-            <div className="flex items-center gap-1.5">
-              <span className="w-3 h-3 rounded-full bg-[#FFCC00] ring-1 ring-amber-300/80" />
-              <span className="text-amber-300 font-bold text-[10px] sm:text-[11px]">Tónica (R)</span>
+          {studyMode === 'progressions' ? (
+            <div className="flex flex-wrap items-center gap-2.5">
+              <div className="flex items-center gap-1.5">
+                <span className="w-3 h-3 rounded-full bg-gradient-to-br from-orange-500 to-amber-400 ring-1 ring-orange-200/80" />
+                <span className="text-orange-300 font-bold text-[10px] sm:text-[11px]">Tónica (R)</span>
+              </div>
+              <div className="flex items-center gap-1.5">
+                <span className="w-3 h-3 rounded-full bg-[#FFCC00] ring-1 ring-amber-100/80" />
+                <span className="text-amber-300 font-bold text-[10px] sm:text-[11px]">
+                  Notas del Acorde (Diana)
+                </span>
+              </div>
+              <div className="flex items-center gap-1.5">
+                <span className="w-3 h-3 rounded-full bg-sky-500 border border-cyan-200/80" />
+                <span className="text-sky-300 font-bold text-[10px] sm:text-[11px]">
+                  Notas de Escala
+                </span>
+              </div>
             </div>
-            <div className="flex items-center gap-1.5">
-              <span className="w-3 h-3 rounded-full bg-slate-700 border border-slate-500/60" />
-              <span className="text-slate-300 font-medium text-[10px] sm:text-[11px]">
-                Notas de Escala / Acorde
-              </span>
+          ) : (
+            <div className="flex flex-wrap items-center gap-2.5">
+              <div className="flex items-center gap-1.5">
+                <span className="w-3 h-3 rounded-full bg-gradient-to-br from-orange-500 to-amber-400 ring-1 ring-orange-200/80" />
+                <span className="text-amber-300 font-bold text-[10px] sm:text-[11px]">Tónica (R)</span>
+              </div>
+              <div className="flex items-center gap-1.5">
+                <span className="w-3 h-3 rounded-full bg-slate-700 border border-slate-500/60" />
+                <span className="text-slate-300 font-medium text-[10px] sm:text-[11px]">
+                  Notas de Escala / Acorde
+                </span>
+              </div>
+              <div className="flex items-center gap-1.5">
+                <span className="w-3 h-3 rounded-full bg-slate-800/60 border border-slate-700/50" />
+                <span className="text-slate-500 font-medium text-[10px] sm:text-[11px]">
+                  Fuera de Caja Activa
+                </span>
+              </div>
             </div>
-            <div className="flex items-center gap-1.5">
-              <span className="w-3 h-3 rounded-full bg-slate-800/60 border border-slate-700/50" />
-              <span className="text-slate-500 font-medium text-[10px] sm:text-[11px]">
-                Fuera de Caja Activa
-              </span>
-            </div>
-          </div>
+          )}
 
           <div className="flex items-center gap-1 text-slate-400 text-[10px]">
             <Volume2 className="w-3.5 h-3.5 text-[#FFCC00]" />

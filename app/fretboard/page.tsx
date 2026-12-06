@@ -66,6 +66,7 @@ import {
   THREE_NPS_BASE_PATTERNS,
   assignFingersToString,
   ThreeToTwoLayoutMode,
+  getPentatonicBoxNotesByString,
 } from '@/lib/music-theory/scaleSystems';
 import {
   THREE_TO_TWO_PATTERNS,
@@ -374,6 +375,20 @@ export default function FretboardPage() {
     });
     return result;
   }, [stepResourceOverrides, selectedProgressionId]);
+
+  const isPentatonicActiveInProgression =
+    studyMode === 'progressions' &&
+    (activeStepResourceId === 'minor_pentatonic' || activeStepResourceId === 'major_pentatonic');
+
+  // Pentatónicas usan 5 Cajas (2 notas/cuerda) o Mástil Completo; cambiar automáticamente si estaba en 3NPS o 3 a 2
+  useEffect(() => {
+    if (
+      isPentatonicActiveInProgression &&
+      (progressionSystem === '3nps' || progressionSystem === 'three_to_two')
+    ) {
+      setProgressionSystem('caged');
+    }
+  }, [isPentatonicActiveInProgression, progressionSystem]);
 
   const handleStepImprovResourceChange = useCallback(
     (stepIndex: number, resourceId: string) => {
@@ -1682,6 +1697,94 @@ export default function FretboardPage() {
       }
 
       const notes: ActiveFretNote[] = [];
+      const cleanRootPitch = getPitchClass(cleanStepRoot);
+      const isPentatonic = customResource?.type === 'pentatonic';
+
+      // Flujo dedicado para Pentatónicas en 5 Cajas (2 notas por cuerda exactas)
+      if (isPentatonic && progressionSystem !== 'all' && customResource) {
+        const pentatonicSemitones = customResource.intervals.map((i) =>
+          typeof i === 'number' ? i : i.semitones
+        );
+        const pentatonicBox = getPentatonicBoxNotesByString(
+          config.strings,
+          cleanRootPitch,
+          pentatonicSemitones,
+          activeCagedBoxId,
+          config.totalFrets
+        );
+
+        config.strings.forEach((str, sIdx) => {
+          const boxFrets = pentatonicBox.notesByString.get(sIdx) || [];
+          const keptFrets: number[] = [];
+          const candidates: {
+            fret: number;
+            fn: { note: string; midi: number };
+            interval: string;
+            role: NoteRole;
+            isTargetTone: boolean;
+            isChordTone: boolean;
+            isScaleTone: boolean;
+          }[] = [];
+
+          boxFrets.forEach((fret) => {
+            const fn = getFretNote(str.midi, fret);
+            const pitch = fn.midi % 12;
+            const chordMatch = chordNoteMap.get(pitch);
+            const scaleMatch = scaleNoteMap.get(pitch);
+
+            if (improvMode === 'chord_tones') {
+              if (!chordMatch) return;
+              const isRoot = chordMatch.role === 'root' || pitch === cleanRootPitch;
+              keptFrets.push(fret);
+              candidates.push({
+                fret,
+                fn,
+                interval: chordMatch.interval,
+                role: isRoot ? 'root' : chordMatch.role,
+                isTargetTone: true,
+                isChordTone: !isRoot,
+                isScaleTone: false,
+              });
+            } else {
+              const match = chordMatch || scaleMatch;
+              if (!match) return;
+              const isRoot = pitch === cleanRootPitch || match.role === 'root';
+              const isChord = Boolean(chordMatch) && !isRoot;
+              keptFrets.push(fret);
+              candidates.push({
+                fret,
+                fn,
+                interval: (chordMatch || scaleMatch)!.interval,
+                role: isRoot ? 'root' : isChord ? chordMatch!.role : 'other',
+                isTargetTone: isRoot || isChord,
+                isChordTone: isChord,
+                isScaleTone: !isRoot && !isChord,
+              });
+            }
+          });
+
+          const fingerMap = assignFingersToString(keptFrets, pentatonicBox.baseFret, 'caged');
+          candidates.forEach((cand) => {
+            const fa = fingerMap.get(cand.fret) || { finger: 0, isStretch: false };
+            notes.push({
+              stringIndex: sIdx,
+              fret: cand.fret,
+              note: getCleanNoteNameForTonality(cand.fn.midi % 12, cleanStepRoot),
+              interval: cand.interval,
+              role: cand.role,
+              isTargetTone: cand.isTargetTone,
+              isChordTone: cand.isChordTone,
+              isScaleTone: cand.isScaleTone,
+              isDimmed: false,
+              finger: fa.finger > 0 ? String(fa.finger) : undefined,
+              fingerAssignment: fa,
+              midi: cand.fn.midi,
+            });
+          });
+        });
+
+        return notes;
+      }
 
       // Determinar límites de trastes y distribución de cuerdas según progressionSystem
       let minFret = 0;
@@ -1749,9 +1852,9 @@ export default function FretboardPage() {
         const stringCandidates: {
           fret: number;
           fn: { note: string; midi: number };
-          chordMatch?: { interval: string; role: NoteRole };
-          scaleMatch?: { interval: string; role: NoteRole };
           isTargetTone: boolean;
+          isChordTone: boolean;
+          isScaleTone: boolean;
           isDimmed: boolean;
           interval: string;
           role: NoteRole;
@@ -1765,48 +1868,44 @@ export default function FretboardPage() {
 
           if (improvMode === 'chord_tones' || (customResource && customResource.type === 'arpeggio')) {
             if (chordMatch) {
+              const isRoot = chordMatch.role === 'root' || pitch === cleanRootPitch;
               stringCandidates.push({
                 fret,
                 fn,
-                chordMatch,
                 isTargetTone: true,
+                isChordTone: !isRoot,
+                isScaleTone: false,
                 isDimmed: false,
                 interval: chordMatch.interval,
-                role: chordMatch.role,
+                role: isRoot ? 'root' : chordMatch.role,
               });
             }
-          } else if (improvMode === 'both') {
+          } else {
             if (chordMatch) {
+              const isRoot = chordMatch.role === 'root' || pitch === cleanRootPitch;
               stringCandidates.push({
                 fret,
                 fn,
-                chordMatch,
                 isTargetTone: true,
+                isChordTone: !isRoot,
+                isScaleTone: false,
                 isDimmed: false,
                 interval: chordMatch.interval,
-                role: chordMatch.role,
+                role: isRoot ? 'root' : chordMatch.role,
               });
             } else if (scaleMatch) {
+              const isRoot = scaleMatch.role === 'root' || pitch === cleanRootPitch;
               stringCandidates.push({
                 fret,
                 fn,
-                scaleMatch,
-                isTargetTone: false,
-                isDimmed: true,
+                isTargetTone: isRoot,
+                isChordTone: false,
+                isScaleTone: !isRoot,
+                isDimmed: false,
                 interval: scaleMatch.interval,
-                role: 'other',
+                role: isRoot ? 'root' : scaleMatch.role,
               });
             }
-          } else if (scaleMatch) {
-            stringCandidates.push({
-              fret,
-              fn,
-              scaleMatch,
-              isTargetTone: scaleMatch.role === 'root',
-              isDimmed: false,
-              interval: scaleMatch.interval,
-              role: scaleMatch.role,
-            });
           }
         }
 
@@ -1847,6 +1946,8 @@ export default function FretboardPage() {
             interval: cand.interval,
             role: cand.role,
             isTargetTone: cand.isTargetTone,
+            isChordTone: cand.isChordTone,
+            isScaleTone: cand.isScaleTone,
             isDimmed: cand.isDimmed,
             finger: fa.finger > 0 ? String(fa.finger) : undefined,
             fingerAssignment: fa,
@@ -2095,6 +2196,19 @@ export default function FretboardPage() {
         : (resolveProgressionChords(activeProgression, cleanRootNote)[currentProgressionStepIndex] ||
             resolveProgressionChords(activeProgression, cleanRootNote)[0])?.rootNote || cleanRootNote;
 
+      if (isPentatonicActiveInProgression && progressionSystem !== 'all') {
+        const semitones =
+          activeStepResourceId === 'major_pentatonic' ? [0, 2, 4, 7, 9] : [0, 3, 5, 7, 10];
+        const pentatonicBox = getPentatonicBoxNotesByString(
+          config.strings,
+          getPitchClass(chordRoot),
+          semitones,
+          activeCagedBoxId,
+          config.totalFrets
+        );
+        return [pentatonicBox.minFret, pentatonicBox.maxFret];
+      }
+
       if (progressionSystem === 'three_to_two') {
         const targetRootIdx = getPitchClass(chordRoot);
         const shift = targetRootIdx;
@@ -2171,7 +2285,10 @@ export default function FretboardPage() {
     scaleResult,
     cleanRootNote,
     config.totalFrets,
+    config.strings,
     previewBorrowedChord,
+    isPentatonicActiveInProgression,
+    activeStepResourceId,
   ]);
 
   // Audio: Rasguear Acorde CAGED (de grave a agudo)
@@ -2483,6 +2600,7 @@ export default function FretboardPage() {
             onSelectBorrowedChord={handleSelectBorrowedChord}
             onAddBorrowedChordToProgression={handleAddBorrowedChordToProgression}
             onReplaceCurrentProgressionChord={handleReplaceCurrentProgressionChord}
+            isPentatonicScale={isPentatonicActiveInProgression}
           />
         )}
 

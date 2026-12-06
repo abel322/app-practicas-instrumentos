@@ -776,3 +776,125 @@ export function calculateFullNeckScaleNotes(
 
   return notes;
 }
+
+/**
+ * Genera exactamente 2 notas por cuerda para una de las 5 Cajas Pentatónicas (1..5),
+ * garantizando que aparezcan todos los intervalos de la pentatónica sin saltos ni huecos.
+ */
+export function getPentatonicBoxNotesByString(
+  strings: { note: string; midi: number }[],
+  rootPitchClass: number,
+  semitones: number[],
+  boxId: number,
+  totalFrets: number
+): {
+  notesByString: Map<number, number[]>;
+  minFret: number;
+  maxFret: number;
+  baseFret: number;
+} {
+  const safeSemitones = semitones.length > 0 ? semitones : [0, 3, 5, 7, 10];
+  const allScaleMidis: number[] = [];
+
+  for (let m = 12; m <= 108; m++) {
+    const rel = ((m % 12) - rootPitchClass + 12) % 12;
+    if (safeSemitones.includes(rel)) {
+      allScaleMidis.push(m);
+    }
+  }
+
+  const lowestStrIdx = strings.length - 1;
+  const lowestStr = strings[lowestStrIdx];
+  if (!lowestStr || allScaleMidis.length === 0) {
+    return { notesByString: new Map(), minFret: 0, maxFret: 4, baseFret: 1 };
+  }
+
+  const safeBoxIdx = (((boxId - 1) % safeSemitones.length) + safeSemitones.length) % safeSemitones.length;
+  const startSemitone = safeSemitones[safeBoxIdx];
+  const startPitchClass = (rootPitchClass + startSemitone) % 12;
+  const startFretOnLowest = (startPitchClass - (lowestStr.midi % 12) + 12) % 12;
+  const targetStartMidi = lowestStr.midi + startFretOnLowest;
+  const startIdx = allScaleMidis.indexOf(targetStartMidi);
+
+  const computeForStartIndex = (baseIdx: number) => {
+    const notesByString = new Map<number, number[]>();
+    let minFret = Infinity;
+    let maxFret = -Infinity;
+    let valid = baseIdx >= 0;
+
+    let cursor = baseIdx;
+    for (let sIdx = lowestStrIdx; sIdx >= 0; sIdx--) {
+      const str = strings[sIdx];
+      const m1 = allScaleMidis[cursor];
+      const m2 = allScaleMidis[cursor + 1];
+      if (!str || m1 === undefined || m2 === undefined) {
+        valid = false;
+        break;
+      }
+
+      const f1 = m1 - str.midi;
+      const f2 = m2 - str.midi;
+      if (f1 < 0 || f2 < 0 || f1 > totalFrets || f2 > totalFrets) {
+        valid = false;
+      }
+
+      const validFrets = [f1, f2].filter((f) => f >= 0 && f <= totalFrets);
+      notesByString.set(sIdx, validFrets);
+      validFrets.forEach((f) => {
+        if (f < minFret) minFret = f;
+        if (f > maxFret) maxFret = f;
+      });
+
+      cursor += 2;
+    }
+
+    if (minFret === Infinity) {
+      minFret = 0;
+      maxFret = 4;
+    }
+    return {
+      notesByString,
+      minFret,
+      maxFret,
+      baseFret: minFret === 0 ? 1 : minFret,
+      valid,
+    };
+  };
+
+  const primary = computeForStartIndex(startIdx);
+  if (primary.valid) {
+    return {
+      notesByString: primary.notesByString,
+      minFret: primary.minFret,
+      maxFret: primary.maxFret,
+      baseFret: primary.baseFret,
+    };
+  }
+
+  const shiftedUp = computeForStartIndex(startIdx + safeSemitones.length);
+  if (shiftedUp.valid) {
+    return {
+      notesByString: shiftedUp.notesByString,
+      minFret: shiftedUp.minFret,
+      maxFret: shiftedUp.maxFret,
+      baseFret: shiftedUp.baseFret,
+    };
+  }
+
+  const shiftedDown = computeForStartIndex(startIdx - safeSemitones.length);
+  if (shiftedDown.valid) {
+    return {
+      notesByString: shiftedDown.notesByString,
+      minFret: shiftedDown.minFret,
+      maxFret: shiftedDown.maxFret,
+      baseFret: shiftedDown.baseFret,
+    };
+  }
+
+  return {
+    notesByString: shiftedUp.notesByString.size > 0 ? shiftedUp.notesByString : primary.notesByString,
+    minFret: shiftedUp.notesByString.size > 0 ? shiftedUp.minFret : primary.minFret,
+    maxFret: shiftedUp.notesByString.size > 0 ? shiftedUp.maxFret : primary.maxFret,
+    baseFret: shiftedUp.notesByString.size > 0 ? shiftedUp.baseFret : primary.baseFret,
+  };
+}
