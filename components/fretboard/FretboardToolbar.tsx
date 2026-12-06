@@ -14,7 +14,6 @@ import {
 } from '@/lib/music-theory/fretboard';
 import { resolveCleanKeyRoot } from '@/lib/music/diatonicSpelling';
 import { TonalityMode, TONALITY_MODE_LABELS } from '@/lib/music-theory/cagedHarmonics';
-import { getImprovOptionsForChord } from '@/lib/music-theory/chordImprovOptions';
 import { NoteDisplayMode } from '@/lib/music-theory/scaleSystems';
 import {
   Play,
@@ -26,6 +25,8 @@ import {
   ListMusic,
   Plus,
   Music2,
+  Pencil,
+  Trash2,
 } from 'lucide-react';
 
 export type StudyMode = 'chords' | 'scales' | 'progressions';
@@ -72,8 +73,8 @@ interface FretboardToolbarProps {
   bpm: number;
   onBpmChange: (bpm: number) => void;
   onOpenCreateModal?: () => void;
-  activeStepImprovResourceId?: string;
-  onStepImprovResourceChange?: (stepIndex: number, resourceId: string) => void;
+  onEditProgression?: (progression: ProgressionDef) => void;
+  onDeleteProgression?: (progression: ProgressionDef) => void;
 }
 
 export const FretboardToolbar: React.FC<FretboardToolbarProps> = ({
@@ -99,13 +100,15 @@ export const FretboardToolbar: React.FC<FretboardToolbarProps> = ({
   bpm,
   onBpmChange,
   onOpenCreateModal,
-  activeStepImprovResourceId = 'default',
-  onStepImprovResourceChange,
+  onEditProgression,
+  onDeleteProgression,
 }) => {
   const currentProgression =
     progressionsList.find((p) => p.id === selectedProgressionId) || progressionsList[0];
   const resolvedSteps = resolveProgressionChords(currentProgression, rootNote);
-  const currentResolvedStep = resolvedSteps[currentProgressionStepIndex] || resolvedSteps[0];
+  const isCurrentCustom = Boolean(
+    currentProgression?.isCustom || currentProgression?.name?.startsWith('★')
+  );
 
   const currentCleanRoot = resolveCleanKeyRoot(
     rootNote,
@@ -116,7 +119,13 @@ export const FretboardToolbar: React.FC<FretboardToolbarProps> = ({
     <div className="w-full max-w-full flex flex-col gap-1.5 min-w-0">
       {/* 1. Cabecera Compacta (Fila 1: Tonalidad + Modo / Escala / Progresión) */}
       <div className="p-2 sm:p-2.5 rounded-2xl bg-[#f8fafc] dark:bg-slate-900/90 border border-slate-300/80 dark:border-slate-800 shadow-sm backdrop-blur-xl flex flex-col gap-1.5 w-full min-w-0 transition-colors">
-        <div className="grid grid-cols-2 gap-2 w-full items-center">
+        <div
+          className={`grid gap-2 w-full items-center ${
+            studyMode === 'progressions'
+              ? 'grid-cols-[minmax(86px,31%)_1fr] sm:grid-cols-2'
+              : 'grid-cols-2'
+          }`}
+        >
           {/* Tonalidad (Key) */}
           <div className="flex flex-col gap-0.5 min-w-0">
             <label className="text-[10px] font-mono font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider flex items-center gap-1">
@@ -179,11 +188,11 @@ export const FretboardToolbar: React.FC<FretboardToolbarProps> = ({
             )}
 
             {studyMode === 'progressions' && (
-              <div className="flex items-center gap-1.5 w-full">
+              <div className="flex items-center gap-1 w-full min-w-0">
                 <select
                   value={selectedProgressionId}
                   onChange={(e) => onProgressionIdChange(e.target.value)}
-                  className="flex-1 min-w-0 h-8 sm:h-9 bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700/80 text-cyan-700 dark:text-cyan-300 text-xs font-bold rounded-xl px-2.5 focus:outline-none focus:ring-2 focus:ring-cyan-400/40 cursor-pointer shadow-sm truncate"
+                  className="flex-1 min-w-0 h-8 sm:h-9 bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700/80 text-cyan-700 dark:text-cyan-300 text-xs font-bold rounded-xl px-2 focus:outline-none focus:ring-2 focus:ring-cyan-400/40 cursor-pointer shadow-sm truncate"
                 >
                   {progressionsList.map((p) => (
                     <option key={p.id} value={p.id}>
@@ -195,11 +204,34 @@ export const FretboardToolbar: React.FC<FretboardToolbarProps> = ({
                   <button
                     type="button"
                     onClick={onOpenCreateModal}
-                    className="h-8 sm:h-9 px-2 sm:px-3 rounded-xl bg-gradient-to-r from-cyan-600 to-blue-600 hover:from-cyan-500 hover:to-blue-500 text-white text-[11px] font-black flex items-center gap-1 shrink-0 shadow-sm active:scale-95 transition-all"
+                    className="h-8 sm:h-9 w-8 sm:w-auto sm:px-2.5 rounded-xl bg-gradient-to-r from-cyan-600 to-blue-600 hover:from-cyan-500 hover:to-blue-500 text-white text-[11px] font-black flex items-center justify-center gap-1 shrink-0 shadow-sm active:scale-95 transition-all"
                     title="Crear nueva progresión"
+                    aria-label="Crear nueva progresión"
                   >
                     <Plus className="w-3.5 h-3.5 stroke-[3]" />
-                    <span className="hidden xs:inline">Nueva</span>
+                    <span className="hidden sm:inline">Nueva</span>
+                  </button>
+                )}
+                {isCurrentCustom && currentProgression && onEditProgression && (
+                  <button
+                    type="button"
+                    onClick={() => onEditProgression(currentProgression)}
+                    className="h-8 sm:h-9 w-8 sm:w-9 rounded-xl bg-slate-200/80 hover:bg-amber-400/20 dark:bg-slate-800 dark:hover:bg-amber-500/20 text-amber-600 dark:text-amber-300 border border-slate-300 dark:border-slate-700 flex items-center justify-center shrink-0 active:scale-95 transition-all"
+                    title="Editar progresión"
+                    aria-label="Editar progresión"
+                  >
+                    <Pencil className="w-3.5 h-3.5" />
+                  </button>
+                )}
+                {isCurrentCustom && currentProgression && onDeleteProgression && (
+                  <button
+                    type="button"
+                    onClick={() => onDeleteProgression(currentProgression)}
+                    className="h-8 sm:h-9 w-8 sm:w-9 rounded-xl bg-slate-200/80 hover:bg-rose-500/20 dark:bg-slate-800 dark:hover:bg-rose-500/20 text-rose-600 dark:text-rose-400 border border-slate-300 dark:border-slate-700 flex items-center justify-center shrink-0 active:scale-95 transition-all"
+                    title="Eliminar progresión"
+                    aria-label="Eliminar progresión"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
                   </button>
                 )}
               </div>
@@ -348,27 +380,6 @@ export const FretboardToolbar: React.FC<FretboardToolbarProps> = ({
                 </button>
               </div>
 
-              {currentResolvedStep && onStepImprovResourceChange && (
-                <div className="flex items-center gap-1 bg-slate-100 dark:bg-slate-950 px-2 py-0.5 rounded-xl border border-slate-300 dark:border-cyan-900/60 max-w-[200px] truncate">
-                  <select
-                    value={activeStepImprovResourceId || 'default'}
-                    onChange={(e) =>
-                      onStepImprovResourceChange(currentProgressionStepIndex, e.target.value)
-                    }
-                    className="bg-transparent text-xs font-bold text-[#0891b2] dark:text-cyan-300 focus:outline-none cursor-pointer w-full truncate"
-                  >
-                    <option value="default" className="bg-slate-950 text-cyan-300">
-                      💡 Auto ({currentResolvedStep.fullChordLabel})
-                    </option>
-                    {getImprovOptionsForChord(currentResolvedStep.roman).map((res) => (
-                      <option key={res.id} value={res.id} className="bg-slate-950 text-white">
-                        {res.type === 'arpeggio' ? '🎯' : '🎸'} {res.name}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              )}
-
               <div className="flex items-center gap-1.5 text-xs font-mono ml-auto">
                 <span className="font-bold text-[#0891b2] dark:text-cyan-300">{bpm} BPM</span>
                 <input
@@ -377,7 +388,7 @@ export const FretboardToolbar: React.FC<FretboardToolbarProps> = ({
                   max="180"
                   value={bpm}
                   onChange={(e) => onBpmChange(Number(e.target.value))}
-                  className="w-16 sm:w-24 accent-[#0891b2] dark:accent-cyan-500 bg-slate-200 dark:bg-slate-800 h-1.5 rounded-lg cursor-pointer"
+                  className="w-20 sm:w-24 accent-[#0891b2] dark:accent-cyan-500 bg-slate-200 dark:bg-slate-800 h-1.5 rounded-lg cursor-pointer"
                 />
               </div>
             </div>

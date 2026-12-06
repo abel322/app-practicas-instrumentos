@@ -10,7 +10,7 @@ import {
 import { getFretboardAudioEngine } from '@/lib/music-theory/fretboardAudio';
 import { FingerAssignment, NoteDisplayMode } from '@/lib/music-theory/scaleSystems';
 import { FretboardNoteNode } from './FretboardNoteNode';
-import { Volume2, ChevronLeft, ChevronRight, Maximize2, Minimize2, Play, Square, Sparkles, Pencil } from 'lucide-react';
+import { Volume2, ChevronLeft, ChevronRight, Maximize2, Minimize2, Play, Square, Sparkles, Pencil, RotateCcw } from 'lucide-react';
 import {
   practiceLoopEngine,
   LoopNoteItem,
@@ -59,6 +59,9 @@ export interface FretboardViewControlsProps {
   onPlayArpeggio?: () => void;
   onToggleEditing?: () => void;
   isEditingVoicing?: boolean;
+  editButtonLabel?: string;
+  onResetCustomEdits?: () => void;
+  hasCustomEdits?: boolean;
 }
 
 export function FretboardViewControls({
@@ -86,9 +89,14 @@ export function FretboardViewControls({
   onPlayArpeggio,
   onToggleEditing,
   isEditingVoicing = false,
+  editButtonLabel,
+  onResetCustomEdits,
+  hasCustomEdits = false,
 }: FretboardViewControlsProps) {
   const isRange012 = activeFretRange[0] === 0 && activeFretRange[1] === 12;
   const isRange1224 = activeFretRange[0] === 12 && activeFretRange[1] === 24;
+  const isProgressionsMode = studyMode === 'progressions';
+  const resolvedEditLabel = editButtonLabel || (studyMode === 'chords' ? 'Editar Voicing' : 'Editar');
 
   return (
     <div
@@ -98,88 +106,93 @@ export function FretboardViewControls({
           : 'bg-[#16161a] border-b border-slate-800'
       }`}
     >
-      {/* FILA A (Sonido y Vista de Puntos): [ 🔊 Rasguear ] [ 🎵 Arpegiar ] [ ▶ Loop 85 BPM ] + [ Nota | Grado | Dedo ] */}
+      {/* FILA A */}
       <div className="w-full flex flex-wrap items-center justify-between gap-1.5">
-        {/* Controles de Sonido */}
-        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
-          {/* Botón Rasguear Acorde */}
-          {onPlayStrum && (
-            <button
-              type="button"
-              onClick={onPlayStrum}
-              className="px-2.5 py-1.5 rounded-xl bg-[#0891b2] hover:bg-[#0e7490] text-white font-black text-xs flex items-center gap-1 shadow-sm active:scale-95 transition-all shrink-0"
-              title="Rasguear acorde completo"
-            >
-              <Volume2 className="w-3.5 h-3.5 stroke-[2.5]" />
-              <span>Rasguear</span>
-            </button>
-          )}
-
-          {/* Botón Arpegiar Acorde */}
-          {onPlayArpeggio && (
-            <button
-              type="button"
-              onClick={onPlayArpeggio}
-              className="px-2.5 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-cyan-300 border border-slate-700/80 font-bold text-xs flex items-center gap-1 active:scale-95 transition-all shrink-0"
-              title="Arpegiar cuerda por cuerda"
-            >
-              <Sparkles className="w-3.5 h-3.5 text-cyan-400" />
-              <span>Arpegiar</span>
-            </button>
-          )}
-
-          {/* Botón Loop y Metrónomo BPM */}
-          <div className="flex items-center gap-1.5 bg-slate-950 px-2.5 py-1 rounded-xl border border-slate-800 shrink-0">
-            <button
-              type="button"
-              onClick={onToggleLoop}
-              className={`px-2 py-0.5 rounded-lg text-xs font-bold flex items-center gap-1 transition-all ${
-                isLooping
-                  ? 'bg-amber-400 text-slate-950 font-black animate-pulse'
-                  : 'bg-emerald-600 hover:bg-emerald-500 text-white'
-              }`}
-              title={isLooping ? 'Detener bucle' : 'Iniciar bucle con metrónomo'}
-            >
-              {isLooping ? <Square className="w-3 h-3 fill-current" /> : <Play className="w-3 h-3 fill-current" />}
-              <span>{isLooping ? 'Stop' : '▶ Loop'}</span>
-            </button>
-
-            {/* Alternar modo de bucle en acordes (Arpegio / Rasgueo) */}
-            {studyMode === 'chords' && (
+        {!isProgressionsMode && (
+          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+            {/* Botón Rasguear Acorde */}
+            {onPlayStrum && (
               <button
                 type="button"
-                onClick={() =>
-                  onChordLoopTypeChange(chordLoopType === 'arpeggio' ? 'strum' : 'arpeggio')
-                }
-                className="px-1.5 py-0.5 rounded text-[10px] font-mono font-bold bg-slate-900 text-cyan-300 border border-slate-800 hover:bg-slate-800 transition-colors"
-                title="Alternar entre Arpegio y Rasgueo en el bucle"
+                onClick={onPlayStrum}
+                className="px-2.5 py-1.5 rounded-xl bg-[#0891b2] hover:bg-[#0e7490] text-white font-black text-xs flex items-center gap-1 shadow-sm active:scale-95 transition-all shrink-0"
+                title="Rasguear acorde completo"
               >
-                {chordLoopType === 'arpeggio' ? 'Arp' : 'Rasg'}
+                <Volume2 className="w-3.5 h-3.5 stroke-[2.5]" />
+                <span>Rasguear</span>
               </button>
             )}
 
-            <span className="text-[11px] font-mono text-amber-300 font-extrabold whitespace-nowrap">
-              {bpm} BPM
-            </span>
-            <input
-              type="range"
-              min={50}
-              max={200}
-              step={5}
-              value={bpm}
-              onChange={(e) => onBpmChange(Number(e.target.value))}
-              className="w-14 sm:w-20 h-1 bg-slate-800 accent-amber-400 rounded cursor-pointer"
-              title="Ajustar tempo (BPM)"
-            />
+            {/* Botón Arpegiar Acorde */}
+            {onPlayArpeggio && (
+              <button
+                type="button"
+                onClick={onPlayArpeggio}
+                className="px-2.5 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-cyan-300 border border-slate-700/80 font-bold text-xs flex items-center gap-1 active:scale-95 transition-all shrink-0"
+                title="Arpegiar cuerda por cuerda"
+              >
+                <Sparkles className="w-3.5 h-3.5 text-cyan-400" />
+                <span>Arpegiar</span>
+              </button>
+            )}
+
+            {/* Botón Loop y Metrónomo BPM */}
+            <div className="flex items-center gap-1.5 bg-slate-950 px-2.5 py-1 rounded-xl border border-slate-800 shrink-0">
+              <button
+                type="button"
+                onClick={onToggleLoop}
+                className={`px-2 py-0.5 rounded-lg text-xs font-bold flex items-center gap-1 transition-all ${
+                  isLooping
+                    ? 'bg-amber-400 text-slate-950 font-black animate-pulse'
+                    : 'bg-emerald-600 hover:bg-emerald-500 text-white'
+                }`}
+                title={isLooping ? 'Detener bucle' : 'Iniciar bucle con metrónomo'}
+              >
+                {isLooping ? <Square className="w-3 h-3 fill-current" /> : <Play className="w-3 h-3 fill-current" />}
+                <span>{isLooping ? 'Stop' : '▶ Loop'}</span>
+              </button>
+
+              {/* Alternar modo de bucle en acordes (Arpegio / Rasgueo) */}
+              {studyMode === 'chords' && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    onChordLoopTypeChange(chordLoopType === 'arpeggio' ? 'strum' : 'arpeggio')
+                  }
+                  className="px-1.5 py-0.5 rounded text-[10px] font-mono font-bold bg-slate-900 text-cyan-300 border border-slate-800 hover:bg-slate-800 transition-colors"
+                  title="Alternar entre Arpegio y Rasgueo en el bucle"
+                >
+                  {chordLoopType === 'arpeggio' ? 'Arp' : 'Rasg'}
+                </button>
+              )}
+
+              <span className="text-[11px] font-mono text-amber-300 font-extrabold whitespace-nowrap">
+                {bpm} BPM
+              </span>
+              <input
+                type="range"
+                min={50}
+                max={200}
+                step={5}
+                value={bpm}
+                onChange={(e) => onBpmChange(Number(e.target.value))}
+                className="w-14 sm:w-20 h-1 bg-slate-800 accent-amber-400 rounded cursor-pointer"
+                title="Ajustar tempo (BPM)"
+              />
+            </div>
           </div>
-        </div>
+        )}
 
         {/* Selector Segmentado de Modo de Visualización: [ Nota | Grado | Dedo ] */}
-        <div className="flex items-center gap-0.5 bg-slate-950 p-1 rounded-xl border border-slate-800 shrink-0 ml-auto">
+        <div
+          className={`flex items-center gap-0.5 bg-slate-950 p-1 rounded-xl border border-slate-800 shrink-0 ${
+            isProgressionsMode ? '' : 'ml-auto'
+          }`}
+        >
           <button
             type="button"
             onClick={() => onDisplayModeChange?.('notes')}
-            className={`px-2.5 py-1 rounded-lg text-xs font-bold transition-all ${
+            className={`px-2 sm:px-2.5 py-1 rounded-lg text-xs font-bold transition-all ${
               displayMode === 'notes'
                 ? 'bg-amber-400 text-slate-950 font-black shadow-sm'
                 : 'text-slate-300 hover:text-white'
@@ -191,7 +204,7 @@ export function FretboardViewControls({
           <button
             type="button"
             onClick={() => onDisplayModeChange?.('degrees')}
-            className={`px-2.5 py-1 rounded-lg text-xs font-bold transition-all ${
+            className={`px-2 sm:px-2.5 py-1 rounded-lg text-xs font-bold transition-all ${
               displayMode === 'degrees' || displayMode === 'intervals'
                 ? 'bg-amber-400 text-slate-950 font-black shadow-sm'
                 : 'text-slate-300 hover:text-white'
@@ -203,7 +216,7 @@ export function FretboardViewControls({
           <button
             type="button"
             onClick={() => onDisplayModeChange?.('fingers')}
-            className={`px-2.5 py-1 rounded-lg text-xs font-bold transition-all ${
+            className={`px-2 sm:px-2.5 py-1 rounded-lg text-xs font-bold transition-all ${
               displayMode === 'fingers'
                 ? 'bg-amber-400 text-slate-950 font-black shadow-sm'
                 : 'text-slate-300 hover:text-white'
@@ -213,9 +226,70 @@ export function FretboardViewControls({
             Dedo
           </button>
         </div>
+
+        {/* En Progresiones: colocar [ ✏️ Editar ] + [ ↺ Restaurar ] + [ 🔍 Scroll ] + [ ⛶ ] junto a Nota | Grado | Dedo */}
+        {isProgressionsMode && (
+          <div className="flex items-center gap-1 shrink-0 ml-auto">
+            {onToggleEditing && (
+              <button
+                type="button"
+                onClick={onToggleEditing}
+                className={`px-2 py-1 rounded-xl text-xs font-bold border transition-all flex items-center gap-1 ${
+                  isEditingVoicing
+                    ? 'bg-amber-400 text-slate-950 border-amber-300 font-black ring-2 ring-amber-400/40 shadow-sm'
+                    : 'bg-slate-900 hover:bg-slate-800 text-slate-200 border-slate-800'
+                }`}
+                title={isEditingVoicing ? 'Salir del editor del mástil' : 'Editar notas directamente en el mástil'}
+              >
+                <Pencil className="w-3 h-3" />
+                <span>{isEditingVoicing ? 'Listo' : resolvedEditLabel}</span>
+              </button>
+            )}
+
+            {onResetCustomEdits && (hasCustomEdits || isEditingVoicing) && (
+              <button
+                type="button"
+                onClick={onResetCustomEdits}
+                disabled={!hasCustomEdits}
+                className="px-2 py-1 rounded-xl text-xs font-bold border bg-slate-900 hover:bg-slate-800 disabled:opacity-40 text-amber-300 border-slate-800 flex items-center gap-1 transition-all"
+                title="Restaurar escala original del acorde"
+              >
+                <RotateCcw className="w-3 h-3" />
+                <span className="hidden sm:inline">Restaurar</span>
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={onToggleViewMode}
+              className={`px-2 py-1 rounded-xl text-xs font-bold transition-all border ${
+                viewMode === 'fit'
+                  ? 'bg-slate-800 text-white border-slate-700'
+                  : 'bg-slate-900 text-slate-300 border-slate-800 hover:bg-slate-800'
+              }`}
+              title={viewMode === 'fit' ? 'Cambiar a modo Scroll horizontal' : 'Cambiar a modo Ajustado a pantalla'}
+            >
+              {viewMode === 'fit' ? '↔️ Ajustado' : '🔍 Scroll'}
+            </button>
+
+            <button
+              type="button"
+              onClick={onToggleFullscreen}
+              className="px-2 py-1 rounded-xl bg-slate-900 hover:bg-slate-800 text-amber-300 border border-slate-800 hover:border-slate-700 text-xs font-bold flex items-center gap-1 transition-all"
+              title={isFullscreen ? 'Salir de pantalla completa (Esc)' : 'Modo Estudio Zen (Pantalla Completa Horizontal)'}
+              aria-label={isFullscreen ? 'Salir de pantalla completa' : 'Pantalla Completa'}
+            >
+              {isFullscreen ? (
+                <Minimize2 className="w-3.5 h-3.5 text-rose-400" />
+              ) : (
+                <Maximize2 className="w-3.5 h-3.5 text-amber-400" />
+              )}
+            </button>
+          </div>
+        )}
       </div>
 
-      {/* FILA B (Rango y Herramientas del Mástil): [ 12 | 15 | 21 | 24 ] + [ 🎯 Ver ] + [ ✏️ Editar ] + [ ↔️ Scroll / Ajustado ] + [ ⛶ Expandir ] */}
+      {/* FILA B (Rango y Herramientas del Mástil) */}
       <div className="w-full flex flex-wrap items-center justify-between gap-1.5 pt-1 border-t border-slate-800/60">
         {/* Selector de Cantidad de Trastes Visibles (12, 15, 21, 24) */}
         <div className="flex items-center gap-1 overflow-x-auto no-scrollbar">
@@ -246,57 +320,72 @@ export function FretboardViewControls({
           </button>
         </div>
 
-        {/* Herramientas del Mástil: Editar Voicing + Switch Vista + Expandir */}
-        <div className="flex items-center gap-1.5 shrink-0 ml-auto">
-          {onToggleEditing && (
+        {/* Herramientas del Mástil para Acordes y Escalas (en Progresiones ya están en Fila A) */}
+        {!isProgressionsMode && (
+          <div className="flex items-center gap-1.5 shrink-0 ml-auto">
+            {onToggleEditing && (
+              <button
+                type="button"
+                onClick={onToggleEditing}
+                className={`px-2.5 py-1 rounded-xl text-xs font-bold border transition-all flex items-center gap-1 ${
+                  isEditingVoicing
+                    ? 'bg-amber-400 text-slate-950 border-amber-300 font-black ring-2 ring-amber-400/40 shadow-sm'
+                    : 'bg-slate-900 hover:bg-slate-800 text-slate-300 border-slate-800'
+                }`}
+                title={isEditingVoicing ? 'Salir del editor' : resolvedEditLabel}
+              >
+                <Pencil className="w-3 h-3" />
+                <span>{isEditingVoicing ? 'Salir Editor' : resolvedEditLabel}</span>
+              </button>
+            )}
+
+            {onResetCustomEdits && (hasCustomEdits || isEditingVoicing) && (
+              <button
+                type="button"
+                onClick={onResetCustomEdits}
+                disabled={!hasCustomEdits}
+                className="px-2 py-1 rounded-xl text-xs font-bold border bg-slate-900 hover:bg-slate-800 disabled:opacity-40 text-amber-300 border-slate-800 flex items-center gap-1 transition-all"
+                title="Restaurar escala original"
+              >
+                <RotateCcw className="w-3 h-3" />
+                <span className="hidden xs:inline">Restaurar</span>
+              </button>
+            )}
+
             <button
               type="button"
-              onClick={onToggleEditing}
-              className={`px-2.5 py-1 rounded-xl text-xs font-bold border transition-all flex items-center gap-1 ${
-                isEditingVoicing
-                  ? 'bg-amber-400 text-slate-950 border-amber-300 font-black ring-2 ring-amber-400/40 shadow-sm'
-                  : 'bg-slate-900 hover:bg-slate-800 text-slate-300 border-slate-800'
+              onClick={onToggleViewMode}
+              className={`px-2.5 py-1 rounded-xl text-xs font-bold transition-all border ${
+                viewMode === 'fit'
+                  ? 'bg-slate-800 text-white border-slate-700'
+                  : 'bg-slate-900 text-slate-300 border-slate-800 hover:bg-slate-800'
               }`}
-              title={isEditingVoicing ? 'Salir del editor de digitación' : 'Editar digitación del acorde'}
+              title={viewMode === 'fit' ? 'Cambiar a modo Scroll horizontal' : 'Cambiar a modo Ajustado a pantalla'}
             >
-              <Pencil className="w-3 h-3" />
-              <span>{isEditingVoicing ? 'Salir Editor' : '✏️ Editar Voicing'}</span>
+              {viewMode === 'fit' ? '↔️ Ajustado' : '🔍 Scroll'}
             </button>
-          )}
 
-          <button
-            type="button"
-            onClick={onToggleViewMode}
-            className={`px-2.5 py-1 rounded-xl text-xs font-bold transition-all border ${
-              viewMode === 'fit'
-                ? 'bg-slate-800 text-white border-slate-700'
-                : 'bg-slate-900 text-slate-300 border-slate-800 hover:bg-slate-800'
-            }`}
-            title={viewMode === 'fit' ? 'Cambiar a modo Scroll horizontal' : 'Cambiar a modo Ajustado a pantalla'}
-          >
-            {viewMode === 'fit' ? '↔️ Ajustado' : '🔍 Scroll'}
-          </button>
-
-          <button
-            type="button"
-            onClick={onToggleFullscreen}
-            className="px-2.5 py-1 rounded-xl bg-slate-900 hover:bg-slate-800 text-amber-300 border border-slate-800 hover:border-slate-700 text-xs font-bold flex items-center gap-1 transition-all"
-            title={isFullscreen ? 'Salir de pantalla completa (Esc)' : 'Modo Estudio Zen (Pantalla Completa Horizontal)'}
-            aria-label={isFullscreen ? 'Salir de pantalla completa' : 'Pantalla Completa'}
-          >
-            {isFullscreen ? (
-              <>
-                <Minimize2 className="w-3.5 h-3.5 text-rose-400" />
-                <span className="text-xs font-black">✕ Salir</span>
-              </>
-            ) : (
-              <>
-                <Maximize2 className="w-3.5 h-3.5 text-amber-400" />
-                <span className="hidden xs:inline text-xs">⛶ Expandir</span>
-              </>
-            )}
-          </button>
-        </div>
+            <button
+              type="button"
+              onClick={onToggleFullscreen}
+              className="px-2.5 py-1 rounded-xl bg-slate-900 hover:bg-slate-800 text-amber-300 border border-slate-800 hover:border-slate-700 text-xs font-bold flex items-center gap-1 transition-all"
+              title={isFullscreen ? 'Salir de pantalla completa (Esc)' : 'Modo Estudio Zen (Pantalla Completa Horizontal)'}
+              aria-label={isFullscreen ? 'Salir de pantalla completa' : 'Pantalla Completa'}
+            >
+              {isFullscreen ? (
+                <>
+                  <Minimize2 className="w-3.5 h-3.5 text-rose-400" />
+                  <span className="text-xs font-black">✕ Salir</span>
+                </>
+              ) : (
+                <>
+                  <Maximize2 className="w-3.5 h-3.5 text-amber-400" />
+                  <span className="hidden xs:inline text-xs">⛶ Expandir</span>
+                </>
+              )}
+            </button>
+          </div>
+        )}
       </div>
     </div>
   );
@@ -321,6 +410,10 @@ export interface InteractiveFretboardProps {
   onPlayArpeggio?: () => void;
   onToggleEditing?: () => void;
   isEditingVoicing?: boolean;
+  editButtonLabel?: string;
+  onResetCustomEdits?: () => void;
+  hasCustomEdits?: boolean;
+  editorHintText?: string;
   onPrevBox?: () => void;
   onNextBox?: () => void;
   chordBadge?: string;
@@ -349,6 +442,10 @@ export const InteractiveFretboard: React.FC<InteractiveFretboardProps> = ({
   onPlayArpeggio,
   onToggleEditing,
   isEditingVoicing,
+  editButtonLabel,
+  onResetCustomEdits,
+  hasCustomEdits = false,
+  editorHintText,
   onPrevBox,
   onNextBox,
   chordBadge,
@@ -495,7 +592,13 @@ export const InteractiveFretboard: React.FC<InteractiveFretboardProps> = ({
     }
   }, [activeNotes, totalFrets, isLooping]);
 
-  // Detener audio al desmontar
+  // Detener audio al desmontar o al pasar a modo Progresiones
+  useEffect(() => {
+    if (studyMode === 'progressions' && isLooping) {
+      stopAudioLoop();
+    }
+  }, [studyMode, isLooping, stopAudioLoop]);
+
   useEffect(() => {
     return () => {
       practiceLoopEngine.stop();
@@ -767,6 +870,7 @@ export const InteractiveFretboard: React.FC<InteractiveFretboardProps> = ({
 
   // Ejecutar scrollToActiveFrets al montar y al cambiar de acorde, escala, tonalidad o CAGED
   useEffect(() => {
+    if (isEditorActive) return;
     if (viewMode === 'scroll') {
       const isFirst = isInitialMount.current;
       if (isFirst) {
@@ -787,7 +891,7 @@ export const InteractiveFretboard: React.FC<InteractiveFretboardProps> = ({
       }, 50);
       return () => clearTimeout(timer);
     }
-  }, [activeNotes, totalFrets, fretFocusRange, viewMode, scrollToActiveFrets]);
+  }, [activeNotes, totalFrets, fretFocusRange, viewMode, scrollToActiveFrets, isEditorActive]);
 
   const handleFocusActiveNotes = useCallback(() => {
     if (activeNotes.length === 0) {
@@ -907,7 +1011,7 @@ export const InteractiveFretboard: React.FC<InteractiveFretboardProps> = ({
           ? isForceLandscapeCSS
             ? 'fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[100vh] h-[100vw] rotate-90 z-50 bg-[#121217] flex flex-col justify-between overflow-hidden select-none'
             : 'fixed inset-0 z-50 bg-[#121217] flex flex-col justify-between overflow-hidden w-screen h-screen select-none'
-          : 'w-full max-w-full rounded-2xl overflow-hidden border border-slate-800 shadow-2xl bg-[#1e1e24] my-2 min-w-0 flex flex-col'
+          : 'w-full max-w-full rounded-2xl overflow-hidden border border-slate-800 shadow-2xl bg-[#1e1e24] my-0.5 min-w-0 flex flex-col'
       }`}
       style={
         isFullscreen
@@ -948,58 +1052,60 @@ export const InteractiveFretboard: React.FC<InteractiveFretboardProps> = ({
               ))}
             </div>
 
-            {/* 2. Control Loop y Metrónomo BPM ampliado */}
-            <div className="flex items-center gap-2 bg-slate-950 px-3 py-1.5 rounded-xl border border-slate-800 shrink-0">
-              <button
-                type="button"
-                onClick={togglePlayLoop}
-                className={`px-3 py-1 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-all ${
-                  isLooping
-                    ? 'bg-amber-400 text-slate-950 font-black animate-pulse'
-                    : 'bg-emerald-600 hover:bg-emerald-500 text-white'
-                }`}
-              >
-                <span>{isLooping ? '⏹ Stop' : '▶ Loop'}</span>
-              </button>
-
-              {studyMode === 'chords' ? (
+            {/* 2. Control Loop y Metrónomo BPM ampliado (oculto en Progresiones) */}
+            {studyMode !== 'progressions' && (
+              <div className="flex items-center gap-2 bg-slate-950 px-3 py-1.5 rounded-xl border border-slate-800 shrink-0">
                 <button
                   type="button"
-                  onClick={() =>
-                    handleChordLoopTypeChange(chordLoopType === 'arpeggio' ? 'strum' : 'arpeggio')
-                  }
-                  className="px-2.5 py-1 rounded-lg text-xs font-bold bg-slate-900 text-cyan-300 border border-slate-800 hover:bg-slate-800 transition-colors"
-                  title="Alternar entre Arpegio y Rasgueo"
+                  onClick={togglePlayLoop}
+                  className={`px-3 py-1 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-all ${
+                    isLooping
+                      ? 'bg-amber-400 text-slate-950 font-black animate-pulse'
+                      : 'bg-emerald-600 hover:bg-emerald-500 text-white'
+                  }`}
                 >
-                  {chordLoopType === 'arpeggio' ? 'Arpegio 🎶' : 'Rasgueo 🔊'}
+                  <span>{isLooping ? '⏹ Stop' : '▶ Loop'}</span>
                 </button>
-              ) : studyMode === 'scales' ? (
-                <button
-                  type="button"
-                  onClick={() =>
-                    handleScaleLoopTypeChange(scaleLoopType === 'asc' ? 'pendulum' : 'asc')
-                  }
-                  className="px-2.5 py-1 rounded-lg text-xs font-bold bg-slate-900 text-amber-300 border border-slate-800 hover:bg-slate-800 transition-colors"
-                  title="Alternar entre Ascendente e Ida y Vuelta"
-                >
-                  {scaleLoopType === 'asc' ? 'Asc ↗' : '⇄ Péndulo'}
-                </button>
-              ) : null}
 
-              <span className="text-xs font-mono text-amber-300 font-extrabold whitespace-nowrap">
-                {bpm} BPM
-              </span>
-              <input
-                type="range"
-                min={50}
-                max={200}
-                step={5}
-                value={bpm}
-                onChange={(e) => handleBpmChange(Number(e.target.value))}
-                className="w-20 sm:w-24 h-1.5 bg-slate-800 accent-amber-400 rounded-lg cursor-pointer"
-                title="Ajustar tempo del metrónomo"
-              />
-            </div>
+                {studyMode === 'chords' ? (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      handleChordLoopTypeChange(chordLoopType === 'arpeggio' ? 'strum' : 'arpeggio')
+                    }
+                    className="px-2.5 py-1 rounded-lg text-xs font-bold bg-slate-900 text-cyan-300 border border-slate-800 hover:bg-slate-800 transition-colors"
+                    title="Alternar entre Arpegio y Rasgueo"
+                  >
+                    {chordLoopType === 'arpeggio' ? 'Arpegio 🎶' : 'Rasgueo 🔊'}
+                  </button>
+                ) : studyMode === 'scales' ? (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      handleScaleLoopTypeChange(scaleLoopType === 'asc' ? 'pendulum' : 'asc')
+                    }
+                    className="px-2.5 py-1 rounded-lg text-xs font-bold bg-slate-900 text-amber-300 border border-slate-800 hover:bg-slate-800 transition-colors"
+                    title="Alternar entre Ascendente e Ida y Vuelta"
+                  >
+                    {scaleLoopType === 'asc' ? 'Asc ↗' : '⇄ Péndulo'}
+                  </button>
+                ) : null}
+
+                <span className="text-xs font-mono text-amber-300 font-extrabold whitespace-nowrap">
+                  {bpm} BPM
+                </span>
+                <input
+                  type="range"
+                  min={50}
+                  max={200}
+                  step={5}
+                  value={bpm}
+                  onChange={(e) => handleBpmChange(Number(e.target.value))}
+                  className="w-20 sm:w-24 h-1.5 bg-slate-800 accent-amber-400 rounded-lg cursor-pointer"
+                  title="Ajustar tempo del metrónomo"
+                />
+              </div>
+            )}
 
             {/* 3. Selector de Trastes (12 / 15 / 21 / 24) */}
             <div className="inline-flex p-1 bg-slate-950 rounded-xl border border-slate-800 shrink-0">
@@ -1062,6 +1168,9 @@ export const InteractiveFretboard: React.FC<InteractiveFretboardProps> = ({
             onPlayArpeggio={onPlayArpeggio}
             onToggleEditing={onToggleEditing}
             isEditingVoicing={isEditingVoicing ?? isEditorActive}
+            editButtonLabel={editButtonLabel}
+            onResetCustomEdits={onResetCustomEdits}
+            hasCustomEdits={hasCustomEdits}
           />
 
           {/* Cabecera Limpia del Mástil (Sin Truncar): Badge a la Izquierda y Botones < > a la Derecha */}
@@ -1135,6 +1244,22 @@ export const InteractiveFretboard: React.FC<InteractiveFretboardProps> = ({
 
       {/* Top Banner (si se proporciona en modo ventana) */}
       {!isFullscreen && topBanner}
+
+      {/* Micro-franja informativa cuando el modo Edición Directa está activo */}
+      {!isFullscreen && isEditorActive && editorHintText && (
+        <div className="px-3 py-1 bg-amber-500/10 border-b border-amber-500/30 text-[10px] font-mono text-amber-300 flex items-center justify-between gap-2">
+          <span className="truncate">{editorHintText}</span>
+          {onResetCustomEdits && hasCustomEdits && (
+            <button
+              type="button"
+              onClick={onResetCustomEdits}
+              className="shrink-0 px-2 py-0.5 rounded bg-amber-400/20 hover:bg-amber-400/30 text-amber-200 font-bold border border-amber-400/40"
+            >
+              ↺ Restaurar
+            </button>
+          )}
+        </div>
+      )}
 
       {/* Área principal: En scroll alinea al inicio (justify-start / items-start) para Traste 0 sin recortes */}
       <main

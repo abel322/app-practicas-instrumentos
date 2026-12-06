@@ -26,7 +26,6 @@ import { getFretboardAudioEngine } from '@/lib/music-theory/fretboardAudio';
 import { InteractiveFretboard, ActiveFretNote } from '@/components/fretboard/InteractiveFretboard';
 import { FretboardToolbar, StudyMode } from '@/components/fretboard/FretboardToolbar';
 import { ChordTheoryAccordion } from '@/components/fretboard/ChordTheoryAccordion';
-import { ModalInterchangePanel } from '@/components/fretboard/ModalInterchangePanel';
 import { BorrowedChordInfo } from '@/lib/music-theory/modalInterchange';
 import {
   CagedChordVoicing,
@@ -94,6 +93,25 @@ export interface EditableNote {
   isStretch?: boolean;
 }
 
+const FRET_EDITS_STORAGE_KEY = 'fretboard_custom_neck_edits_v1';
+type FretEditAction = 'added' | 'diana' | 'hidden';
+type CustomFretEditsMap = Record<string, Record<string, FretEditAction>>;
+
+const SEMITONE_INTERVAL_MAP: Record<number, { label: string; role: NoteRole }> = {
+  0: { label: 'R', role: 'root' },
+  1: { label: 'b2', role: 'other' },
+  2: { label: '2', role: 'other' },
+  3: { label: 'b3', role: 'third' },
+  4: { label: '3', role: 'third' },
+  5: { label: '4', role: 'other' },
+  6: { label: 'b5', role: 'fifth' },
+  7: { label: '5', role: 'fifth' },
+  8: { label: 'b6', role: 'fifth' },
+  9: { label: '6', role: 'seventh' },
+  10: { label: 'b7', role: 'seventh' },
+  11: { label: '7', role: 'seventh' },
+};
+
 export default function FretboardPage() {
   // Estado General
   const [studyMode, setStudyMode] = useState<StudyMode>('chords');
@@ -155,8 +173,39 @@ export default function FretboardPage() {
   const [selectedThreeToTwoPattern, setSelectedThreeToTwoPattern] = useState<string>('32_p1');
   const [customProgressions, setCustomProgressions] = useState<ProgressionDef[]>([]);
   const [isCreateProgModalOpen, setIsCreateProgModalOpen] = useState<boolean>(false);
+  const [editingProgression, setEditingProgression] = useState<ProgressionDef | null>(null);
+  const [progressionNpsPatternId, setProgressionNpsPatternId] = useState<number>(1);
+  const [isQuickFretEditActive, setIsQuickFretEditActive] = useState<boolean>(false);
+  const [customFretEdits, setCustomFretEdits] = useState<CustomFretEditsMap>({});
+  const hasHydratedFretEditsRef = useRef(false);
   const [stepResourceOverrides, setStepResourceOverrides] = useState<Record<string, string>>({});
   const [previewBorrowedChord, setPreviewBorrowedChord] = useState<BorrowedChordInfo | null>(null);
+
+  // Cargar ediciones directas de mástil desde localStorage
+  useEffect(() => {
+    try {
+      const saved = window.localStorage.getItem(FRET_EDITS_STORAGE_KEY);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (parsed && typeof parsed === 'object') {
+          setCustomFretEdits(parsed as CustomFretEditsMap);
+        }
+      }
+    } catch {
+      // Ignorar si localStorage no está disponible o el JSON es inválido
+    } finally {
+      hasHydratedFretEditsRef.current = true;
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!hasHydratedFretEditsRef.current) return;
+    try {
+      window.localStorage.setItem(FRET_EDITS_STORAGE_KEY, JSON.stringify(customFretEdits));
+    } catch {
+      // Ignorar errores de cuota de almacenamiento
+    }
+  }, [customFretEdits]);
 
   // Cargar progresiones personalizadas de PostgreSQL al iniciar
   useEffect(() => {
@@ -185,6 +234,48 @@ export default function FretboardPage() {
   const activeProgression = useMemo(() => {
     return allProgressions.find((p) => p.id === selectedProgressionId) || allProgressions[0] || PROGRESSIONS_CATALOG[0];
   }, [allProgressions, selectedProgressionId]);
+
+  const handleOpenCreateModal = useCallback(() => {
+    setEditingProgression(null);
+    setIsCreateProgModalOpen(true);
+  }, []);
+
+  const handleEditProgression = useCallback((prog: ProgressionDef) => {
+    setProgressionPlaying(false);
+    setEditingProgression(prog);
+    setIsCreateProgModalOpen(true);
+  }, []);
+
+  const handleDeleteProgression = useCallback(
+    async (prog: ProgressionDef) => {
+      const cleanName = prog.name.replace(/^★\s*/, '');
+      if (!window.confirm(`¿Eliminar la progresión "${cleanName}"?`)) {
+        return;
+      }
+
+      setProgressionPlaying(false);
+      setPreviewBorrowedChord(null);
+
+      try {
+        await fetch(`/api/progressions/${encodeURIComponent(prog.id)}`, {
+          method: 'DELETE',
+        });
+      } catch (err) {
+        console.warn('Error al eliminar progresión de BD:', err);
+      }
+
+      const prevIndex = allProgressions.findIndex((p) => p.id === prog.id);
+      const remainingCustom = customProgressions.filter((p) => p.id !== prog.id);
+      const nextAll = [...remainingCustom, ...PROGRESSIONS_CATALOG];
+      const nextFallback =
+        nextAll[Math.min(Math.max(prevIndex, 0), nextAll.length - 1)] || PROGRESSIONS_CATALOG[0];
+
+      setCustomProgressions(remainingCustom);
+      setSelectedProgressionId(nextFallback.id);
+      setCurrentProgressionStepIndex(0);
+    },
+    [allProgressions, customProgressions]
+  );
 
   const activeStepResourceId = useMemo(() => {
     if (previewBorrowedChord) {
@@ -280,7 +371,11 @@ export default function FretboardPage() {
     (chord: BorrowedChordInfo) => {
       const newStep = parseDegreeLabelToStep(chord.degreeLabel, 2, chord.suggestedResourceId);
       const updatedSteps = [...activeProgression.steps, newStep];
-      const isCustomAlready = activeProgression.id.startsWith('custom_');
+      const isCustomAlready = Boolean(
+        activeProgression.isCustom ||
+          activeProgression.id.startsWith('custom_') ||
+          activeProgression.name.startsWith('★')
+      );
       const updatedProgId = isCustomAlready ? activeProgression.id : `custom_mod_${Date.now()}`;
       const updatedProgName = isCustomAlready
         ? activeProgression.name
@@ -291,6 +386,7 @@ export default function FretboardPage() {
         id: updatedProgId,
         name: updatedProgName,
         steps: updatedSteps,
+        isCustom: true,
       };
 
       setCustomProgressions((prev) => {
@@ -315,7 +411,11 @@ export default function FretboardPage() {
       const newStep = parseDegreeLabelToStep(chord.degreeLabel, 2, chord.suggestedResourceId);
       const updatedSteps = [...activeProgression.steps];
       updatedSteps[currentProgressionStepIndex] = newStep;
-      const isCustomAlready = activeProgression.id.startsWith('custom_');
+      const isCustomAlready = Boolean(
+        activeProgression.isCustom ||
+          activeProgression.id.startsWith('custom_') ||
+          activeProgression.name.startsWith('★')
+      );
       const updatedProgId = isCustomAlready ? activeProgression.id : `custom_mod_${Date.now()}`;
       const updatedProgName = isCustomAlready
         ? activeProgression.name
@@ -326,6 +426,7 @@ export default function FretboardPage() {
         id: updatedProgId,
         name: updatedProgName,
         steps: updatedSteps,
+        isCustom: true,
       };
 
       setCustomProgressions((prev) => {
@@ -592,6 +693,13 @@ export default function FretboardPage() {
     }
   }, [studyMode, isEditorActive]);
 
+  // Si se cambia a Acordes, desactivar edición rápida de mástil (Acordes tiene su propio Editor Voicing)
+  useEffect(() => {
+    if (studyMode === 'chords' && isQuickFretEditActive) {
+      setIsQuickFretEditActive(false);
+    }
+  }, [studyMode, isQuickFretEditActive]);
+
   // Si se cambia de modo (ej. a escalas o progresiones), desactivar el editor de acordes
   useEffect(() => {
     if (studyMode !== 'chords' && isChordEditorActive) {
@@ -601,6 +709,7 @@ export default function FretboardPage() {
 
   // Manejador para abrir/cerrar editor cargando las notas actuales de la caja
   const handleToggleEditor = useCallback(() => {
+    setIsQuickFretEditActive(false);
     setIsEditorActive((prev) => {
       const next = !prev;
       if (next) {
@@ -1132,8 +1241,8 @@ export default function FretboardPage() {
     };
   }, [editingGrid, scaleResult]);
 
-  // Cálculo de las notas activas que se mostrarán sobre el diapasón según el modo
-  const activeNotes: ActiveFretNote[] = useMemo(() => {
+  // Cálculo base de las notas activas según el modo
+  const baseActiveNotes: ActiveFretNote[] = useMemo(() => {
     // -------------------------------------------------------------
     // MODO EDITOR DE PATRONES EN VIVO
     // -------------------------------------------------------------
@@ -1442,7 +1551,9 @@ export default function FretboardPage() {
         maxFret = Math.min(config.totalFrets, maxFret);
         boxBaseFret = minFret === 0 ? 1 : minFret + cagedBox.baseFretOffset;
       } else if (progressionSystem === '3nps') {
-        const npsBox = THREE_NPS_BASE_PATTERNS[0];
+        const npsBox =
+          THREE_NPS_BASE_PATTERNS.find((p) => p.id === progressionNpsPatternId) ||
+          THREE_NPS_BASE_PATTERNS[0];
         const targetRootIdx = getPitchClass(cleanStepRoot);
         const shift = targetRootIdx;
 
@@ -1592,7 +1703,202 @@ export default function FretboardPage() {
     progressionSystem,
     selectedThreeToTwoPattern,
     activeCagedBoxId,
+    progressionNpsPatternId,
+    previewBorrowedChord,
+    cleanRootNote,
+    tonalityMode,
+    scaleKey,
   ]);
+
+  const activeProgressionContextRoot = useMemo(() => {
+    if (studyMode !== 'progressions') return cleanRootNote;
+    if (previewBorrowedChord) return resolveCleanKeyRoot(previewBorrowedChord.rootNote);
+    const resolved = resolveProgressionChords(activeProgression, cleanRootNote);
+    const step = resolved[currentProgressionStepIndex] || resolved[0];
+    return step ? resolveCleanKeyRoot(step.rootNote) : cleanRootNote;
+  }, [studyMode, previewBorrowedChord, activeProgression, cleanRootNote, currentProgressionStepIndex]);
+
+  const quickFretEditContextKey = useMemo(() => {
+    if (studyMode === 'progressions') {
+      const stepKey = previewBorrowedChord
+        ? `borrowed_${previewBorrowedChord.id}`
+        : `${selectedProgressionId}_${currentProgressionStepIndex}`;
+      const patternSuffix =
+        progressionSystem === 'caged'
+          ? activeCagedBoxId
+          : progressionSystem === '3nps'
+          ? progressionNpsPatternId
+          : progressionSystem === 'three_to_two'
+          ? selectedThreeToTwoPattern
+          : 'all';
+      return `prog_${instrument}_${stepKey}_${cleanRootNote}_${activeStepResourceId}_${progressionSystem}_${patternSuffix}`;
+    }
+    return `scale_${instrument}_${cleanRootNote}_${scaleKey}_${scaleSystem}_${
+      scaleViewMode === 'full_neck_map' ? 'full' : activePatternId
+    }`;
+  }, [
+    studyMode,
+    instrument,
+    previewBorrowedChord,
+    selectedProgressionId,
+    currentProgressionStepIndex,
+    cleanRootNote,
+    activeStepResourceId,
+    progressionSystem,
+    activeCagedBoxId,
+    progressionNpsPatternId,
+    selectedThreeToTwoPattern,
+    scaleKey,
+    scaleSystem,
+    scaleViewMode,
+    activePatternId,
+  ]);
+
+  // Aplicar ediciones directas en el mástil (añadir, Nota Diana, ocultar) en Progresiones y Escalas
+  const activeNotes: ActiveFretNote[] = useMemo(() => {
+    if (
+      (studyMode !== 'progressions' && studyMode !== 'scales') ||
+      (isEditorActive && studyMode === 'scales')
+    ) {
+      return baseActiveNotes;
+    }
+
+    const edits = customFretEdits[quickFretEditContextKey];
+    if (!edits || Object.keys(edits).length === 0) {
+      return baseActiveNotes;
+    }
+
+    const contextRoot = studyMode === 'progressions' ? activeProgressionContextRoot : cleanRootNote;
+    const contextRootPitch = getPitchClass(contextRoot);
+    const seenKeys = new Set<string>();
+    const merged: ActiveFretNote[] = [];
+
+    baseActiveNotes.forEach((n) => {
+      const key = `${n.stringIndex}_${n.fret}`;
+      const action = edits[key];
+      if (action === 'hidden') return;
+      seenKeys.add(key);
+      if (action === 'diana') {
+        merged.push({
+          ...n,
+          isTargetTone: true,
+          isDimmed: false,
+        });
+      } else {
+        merged.push(n);
+      }
+    });
+
+    Object.entries(edits).forEach(([key, action]) => {
+      if ((action !== 'added' && action !== 'diana') || seenKeys.has(key)) return;
+      const [sIdxStr, fretStr] = key.split('_');
+      const sIdx = Number(sIdxStr);
+      const fret = Number(fretStr);
+      const str = config.strings[sIdx];
+      if (!str || Number.isNaN(fret) || fret < 0 || fret > config.totalFrets) return;
+
+      const fn = getFretNote(str.midi, fret);
+      const semitone = ((fn.midi % 12) - contextRootPitch + 12) % 12;
+      const intervalMeta = SEMITONE_INTERVAL_MAP[semitone] || { label: '', role: 'other' as NoteRole };
+      const isDiana = action === 'diana';
+
+      merged.push({
+        stringIndex: sIdx,
+        fret,
+        note: getCleanNoteNameForTonality(
+          fn.midi % 12,
+          contextRoot,
+          studyMode === 'scales' ? scaleKey : undefined
+        ),
+        interval: intervalMeta.label,
+        role: isDiana ? 'root' : intervalMeta.role,
+        isTargetTone: isDiana,
+        isDimmed: false,
+        midi: fn.midi,
+      });
+    });
+
+    return merged;
+  }, [
+    baseActiveNotes,
+    studyMode,
+    isEditorActive,
+    customFretEdits,
+    quickFretEditContextKey,
+    activeProgressionContextRoot,
+    cleanRootNote,
+    config.strings,
+    config.totalFrets,
+    scaleKey,
+  ]);
+
+  const hasCustomQuickFretEdits = useMemo(() => {
+    const edits = customFretEdits[quickFretEditContextKey];
+    return Boolean(edits && Object.keys(edits).length > 0);
+  }, [customFretEdits, quickFretEditContextKey]);
+
+  const handleQuickFretClick = useCallback(
+    (stringIndex: number, fret: number) => {
+      if (!isQuickFretEditActive) return;
+      const noteKey = `${stringIndex}_${fret}`;
+      const baseNote = baseActiveNotes.find(
+        (n) => n.stringIndex === stringIndex && n.fret === fret
+      );
+
+      setCustomFretEdits((prev) => {
+        const contextEdits = { ...(prev[quickFretEditContextKey] || {}) };
+        const currentAction = contextEdits[noteKey];
+        const isVisible =
+          currentAction === 'hidden'
+            ? false
+            : Boolean(baseNote) || currentAction === 'added' || currentAction === 'diana';
+
+        if (!isVisible) {
+          if (baseNote) {
+            delete contextEdits[noteKey];
+          } else {
+            contextEdits[noteKey] = 'added';
+          }
+        } else {
+          const isAlreadyDiana =
+            currentAction === 'diana' ||
+            (!currentAction &&
+              Boolean(
+                baseNote &&
+                  (baseNote.role === 'root' ||
+                    baseNote.interval === 'R' ||
+                    baseNote.isTargetTone)
+              ));
+
+          if (!isAlreadyDiana) {
+            contextEdits[noteKey] = 'diana';
+          } else if (baseNote) {
+            contextEdits[noteKey] = 'hidden';
+          } else {
+            delete contextEdits[noteKey];
+          }
+        }
+
+        const nextMap = { ...prev };
+        if (Object.keys(contextEdits).length === 0) {
+          delete nextMap[quickFretEditContextKey];
+        } else {
+          nextMap[quickFretEditContextKey] = contextEdits;
+        }
+        return nextMap;
+      });
+    },
+    [isQuickFretEditActive, baseActiveNotes, quickFretEditContextKey]
+  );
+
+  const handleResetQuickFretEdits = useCallback(() => {
+    setCustomFretEdits((prev) => {
+      if (!prev[quickFretEditContextKey]) return prev;
+      const next = { ...prev };
+      delete next[quickFretEditContextKey];
+      return next;
+    });
+  }, [quickFretEditContextKey]);
 
   // Rango de trastes enfocado
   const fretFocusRange: [number, number] | null = useMemo(() => {
@@ -1633,6 +1939,23 @@ export default function FretboardPage() {
       if (progressionSystem === 'caged') {
         return getCagedBoxFretRange(activeCagedBoxId, chordRoot);
       }
+      if (progressionSystem === '3nps') {
+        const targetRootIdx = getPitchClass(chordRoot);
+        const shift = targetRootIdx;
+        const npsPat =
+          THREE_NPS_BASE_PATTERNS.find((p) => p.id === progressionNpsPatternId) ||
+          THREE_NPS_BASE_PATTERNS[0];
+        let minF = npsPat.baseMinFret + shift;
+        let maxF = npsPat.baseMaxFret + shift;
+        if (maxF > config.totalFrets) {
+          minF -= 12;
+          maxF -= 12;
+        } else if (minF < 0) {
+          minF += 12;
+          maxF += 12;
+        }
+        return [Math.max(0, minF), Math.min(config.totalFrets, maxF)];
+      }
       return null;
     }
     if (studyMode === 'scales') {
@@ -1665,6 +1988,7 @@ export default function FretboardPage() {
     scaleViewMode,
     activeCagedBoxId,
     progressionSystem,
+    progressionNpsPatternId,
     selectedThreeToTwoPattern,
     threeToTwoLayout,
     scaleSystem,
@@ -1805,7 +2129,7 @@ export default function FretboardPage() {
       if (currentImprovGuide) {
         return `${currentImprovGuide.chordName} (${currentImprovGuide.degreeRoman}) • ${currentImprovGuide.primaryMode.name}`;
       }
-      return `${cleanRootNote} ${PROGRESSIONS_CATALOG.find((p) => p.id === selectedProgressionId)?.name || ''}`;
+      return `${cleanRootNote} ${activeProgression?.name || ''}`;
     }
     return '';
   }, [
@@ -1818,7 +2142,7 @@ export default function FretboardPage() {
     activePatternId,
     scaleKey,
     currentImprovGuide,
-    selectedProgressionId,
+    activeProgression,
     previewBorrowedChord,
   ]);
 
@@ -1953,23 +2277,12 @@ export default function FretboardPage() {
           bpm={bpm}
           onBpmChange={setBpm}
           progressionsList={allProgressions}
-          onOpenCreateModal={() => setIsCreateProgModalOpen(true)}
-          activeStepImprovResourceId={activeStepResourceId}
-          onStepImprovResourceChange={handleStepImprovResourceChange}
+          onOpenCreateModal={handleOpenCreateModal}
+          onEditProgression={handleEditProgression}
+          onDeleteProgression={handleDeleteProgression}
         />
 
-        {/* 3.0.0 Panel de Intercambio Modal (Acordes Prestados) */}
-        {studyMode === 'progressions' && (
-          <ModalInterchangePanel
-            tonalityRoot={cleanRootNote}
-            activeBorrowedChordId={previewBorrowedChord?.id}
-            onSelectBorrowedChord={handleSelectBorrowedChord}
-            onAddBorrowedChordToProgression={handleAddBorrowedChordToProgression}
-            onReplaceCurrentProgressionChord={handleReplaceCurrentProgressionChord}
-          />
-        )}
-
-        {/* 3.0.1 Panel de Guía de Improvisación en Tiempo Real (Pestaña Progresiones) */}
+        {/* 3.0.1 Panel Unificado de Guía de Improvisación + Intercambio Modal (Pestaña Progresiones) */}
         {studyMode === 'progressions' && (
           <ProgressionImprovPanel
             currentChord={currentImprovGuide}
@@ -1981,8 +2294,17 @@ export default function FretboardPage() {
             }
             progressionSystem={progressionSystem}
             onProgressionSystemChange={setProgressionSystem}
+            activeCagedBoxId={activeCagedBoxId}
+            onSelectCagedBoxId={setActiveCagedBoxId}
+            activeNpsPatternId={progressionNpsPatternId}
+            onSelectNpsPatternId={setProgressionNpsPatternId}
             selectedThreeToTwoPattern={selectedThreeToTwoPattern}
             onSelectThreeToTwoPattern={setSelectedThreeToTwoPattern}
+            tonalityRoot={cleanRootNote}
+            activeBorrowedChordId={previewBorrowedChord?.id}
+            onSelectBorrowedChord={handleSelectBorrowedChord}
+            onAddBorrowedChordToProgression={handleAddBorrowedChordToProgression}
+            onReplaceCurrentProgressionChord={handleReplaceCurrentProgressionChord}
           />
         )}
 
@@ -2083,16 +2405,38 @@ export default function FretboardPage() {
           studyMode={studyMode}
           onPlayStrum={studyMode === 'chords' ? handlePlayCagedStrum : undefined}
           onPlayArpeggio={studyMode === 'chords' ? handlePlayCagedArpeggio : undefined}
-          onToggleEditing={studyMode === 'chords' ? handleToggleChordEditor : undefined}
-          isEditingVoicing={isChordEditorActive}
+          onToggleEditing={
+            studyMode === 'chords'
+              ? handleToggleChordEditor
+              : () => {
+                  setIsEditorActive(false);
+                  setIsQuickFretEditActive((prev) => !prev);
+                }
+          }
+          isEditingVoicing={studyMode === 'chords' ? isChordEditorActive : isQuickFretEditActive}
+          editButtonLabel={studyMode === 'chords' ? 'Editar Voicing' : 'Editar'}
+          onResetCustomEdits={studyMode !== 'chords' ? handleResetQuickFretEdits : undefined}
+          hasCustomEdits={studyMode !== 'chords' ? hasCustomQuickFretEdits : false}
+          editorHintText={
+            isQuickFretEditActive && studyMode !== 'chords'
+              ? '✏️ Editar Mástil: toca vacío para añadir • 1er toque = Nota Diana dorada • 2º toque = ocultar'
+              : undefined
+          }
           onPrevBox={handlePrevBox}
           onNextBox={handleNextBox}
           chordBadge={chordBadgeText}
           isEditorActive={
             (isEditorActive && studyMode === 'scales' && scaleViewMode === 'single_box') ||
-            (isChordEditorActive && studyMode === 'chords')
+            (isChordEditorActive && studyMode === 'chords') ||
+            (isQuickFretEditActive && (studyMode === 'progressions' || studyMode === 'scales'))
           }
-          onFretClickInEditor={studyMode === 'chords' ? handleChordFretClick : handleFretClickInEditor}
+          onFretClickInEditor={
+            studyMode === 'chords'
+              ? handleChordFretClick
+              : isQuickFretEditActive
+              ? handleQuickFretClick
+              : handleFretClickInEditor
+          }
           onToggleRootInEditor={studyMode === 'chords' ? handleChordToggleRoot : handleToggleRootInEditor}
           topBanner={
             studyMode === 'scales' && scaleViewMode === 'full_neck_map' ? (
@@ -2109,7 +2453,7 @@ export default function FretboardPage() {
               ? `${cleanRootNote} ${TONALITY_MODE_LABELS[tonalityMode]} • ${activeCagedChord?.fullName || ''} (${CAGED_BOX_DEFINITIONS.find((b) => b.id === activeCagedBoxId)?.shortLabel || ''})`
               : studyMode === 'scales'
               ? `${scaleViewMode === 'full_neck_map' ? '🌐 [MÁSTIL COMPLETO] ' : ''}${isEditorActive ? '🛠️ [MODO EDITOR ACTIVO] ' : isCustomFromDb ? '☁️ [PERSONALIZADO EN NUBE] ' : ''}${cleanRootNote} ${SCALES_CATALOG[scaleKey]?.name || ''} • ${scaleSystem === 'caged' ? 'CAGED' : '3NPS'} (${(scaleSystem === 'caged' ? CAGED_BOXES : THREE_NPS_PATTERNS).find((p) => p.id === activePatternId)?.shortLabel || ''})`
-              : currentImprovGuide ? `${currentImprovGuide.chordName} (${currentImprovGuide.degreeRoman}) • ${currentImprovGuide.primaryMode.name}` : `${cleanRootNote} ${PROGRESSIONS_CATALOG.find((p) => p.id === selectedProgressionId)?.name || ''}`
+              : currentImprovGuide ? `${currentImprovGuide.chordName} (${currentImprovGuide.degreeRoman}) • ${currentImprovGuide.primaryMode.name}` : `${cleanRootNote} ${activeProgression?.name || ''}`
           }
         />
 
@@ -2125,15 +2469,27 @@ export default function FretboardPage() {
           cagedBoxName={CAGED_BOX_DEFINITIONS.find((b) => b.id === activeCagedBoxId)?.name}
         />
 
-        {/* Modal Creador de Progresiones con Grados Táctiles */}
+        {/* Modal Creador / Editor de Progresiones con Grados Táctiles */}
         <CreateProgressionModal
           isOpen={isCreateProgModalOpen}
-          onClose={() => setIsCreateProgModalOpen(false)}
+          editingProgression={editingProgression}
+          onClose={() => {
+            setIsCreateProgModalOpen(false);
+            setEditingProgression(null);
+          }}
           onCreated={(created) => {
             const def = convertCustomProgressionToDef(created);
             setCustomProgressions((prev) => [def, ...prev]);
             setSelectedProgressionId(def.id);
             setCurrentProgressionStepIndex(0);
+          }}
+          onUpdated={(updated) => {
+            const def = convertCustomProgressionToDef(updated);
+            setCustomProgressions((prev) => prev.map((p) => (p.id === def.id ? def : p)));
+            setSelectedProgressionId(def.id);
+            setCurrentProgressionStepIndex((prev) =>
+              Math.min(prev, Math.max(0, def.steps.length - 1))
+            );
           }}
         />
       </main>

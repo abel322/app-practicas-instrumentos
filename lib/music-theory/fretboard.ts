@@ -913,6 +913,7 @@ export interface ProgressionDef {
   description: string;
   bpmDefault: number;
   steps: ProgressionStep[];
+  isCustom?: boolean;
 }
 
 export const PROGRESSIONS_CATALOG: ProgressionDef[] = [
@@ -1057,6 +1058,7 @@ export function convertCustomProgressionToDef(record: {
     description: `Progresión personalizada (${steps.map((s) => s.roman).join(' - ')})`,
     bpmDefault: 85,
     steps: steps.length > 0 ? steps : [parseDegreeLabelToStep('Imaj7', 2)],
+    isCustom: true,
   };
 }
 

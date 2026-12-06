@@ -13,6 +13,7 @@ export interface ModalInterchangePanelProps {
   onSelectBorrowedChord: (chord: BorrowedChordInfo) => void;
   onAddBorrowedChordToProgression?: (chord: BorrowedChordInfo) => void;
   onReplaceCurrentProgressionChord?: (chord: BorrowedChordInfo) => void;
+  embedded?: boolean;
 }
 
 export function ModalInterchangePanel({
@@ -21,6 +22,7 @@ export function ModalInterchangePanel({
   onSelectBorrowedChord,
   onAddBorrowedChordToProgression,
   onReplaceCurrentProgressionChord,
+  embedded = false,
 }: ModalInterchangePanelProps) {
   const [isOpen, setIsOpen] = useState<boolean>(false);
   const groups = getModalInterchangeChords(tonalityRoot);
@@ -30,48 +32,8 @@ export function ModalInterchangePanel({
     .flatMap((g) => g.chords)
     .find((c) => c.id === activeBorrowedChordId);
 
-  return (
-    <div className="w-full my-1.5 bg-slate-900/90 dark:bg-slate-950/90 border border-slate-800 rounded-2xl p-2.5 sm:p-3 shadow-md select-none transition-all">
-      {/* Cabecera Plegable del Acordeón */}
-      <div className="flex items-center justify-between gap-2">
-        <button
-          type="button"
-          onClick={() => setIsOpen((prev) => !prev)}
-          className="flex items-center gap-2 text-left flex-1 min-w-0 group cursor-pointer"
-        >
-          <div className="w-7 h-7 rounded-xl bg-gradient-to-br from-amber-500/20 to-purple-500/20 border border-amber-500/30 flex items-center justify-center shrink-0">
-            <Shuffle className="w-3.5 h-3.5 text-amber-400 group-hover:rotate-180 transition-transform duration-300" />
-          </div>
-          <div className="flex flex-col min-w-0">
-            <div className="flex items-center gap-1.5 flex-wrap">
-              <span className="text-xs sm:text-sm font-black text-slate-100 dark:text-white">
-                🔀 Intercambio Modal
-              </span>
-              <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded-full bg-amber-400/15 text-amber-300 border border-amber-400/30 shrink-0">
-                Tonalidad {tonalityRoot}
-              </span>
-            </div>
-            <span className="text-[10px] text-slate-400 truncate">
-              Acordes prestados de modos paralelos (Eólico, Dórico, Lidio, Mixolidio, Frigio)
-            </span>
-          </div>
-        </button>
-
-        <div className="flex items-center gap-1.5 shrink-0">
-          <button
-            type="button"
-            onClick={() => setIsOpen((prev) => !prev)}
-            className="px-2.5 py-1 rounded-xl bg-slate-950 dark:bg-slate-900 hover:bg-slate-800 text-xs font-bold text-slate-300 border border-slate-800 flex items-center gap-1 transition-all"
-          >
-            <span className="text-[11px] font-mono">{isOpen ? 'Plegar' : 'Explorar'}</span>
-            {isOpen ? <ChevronUp className="w-3.5 h-3.5 text-amber-400" /> : <ChevronDown className="w-3.5 h-3.5 text-amber-400" />}
-          </button>
-        </div>
-      </div>
-
-      {/* Contenido Desplegable */}
-      {isOpen && (
-        <div className="mt-3 pt-3 border-t border-slate-800/80 flex flex-col gap-3">
+  const innerContent = (
+    <div className={embedded ? 'pt-2 mt-1 border-t border-slate-800/80 flex flex-col gap-2' : 'mt-3 pt-3 border-t border-slate-800/80 flex flex-col gap-3'}>
           {/* Grupos de Modos Paralelos */}
           <div className="flex flex-col gap-2.5">
             {groups.map((group) => (
@@ -200,7 +162,53 @@ export function ModalInterchangePanel({
             </div>
           )}
         </div>
-      )}
+  );
+
+  if (embedded) {
+    return innerContent;
+  }
+
+  return (
+    <div className="w-full my-1.5 bg-slate-900/90 dark:bg-slate-950/90 border border-slate-800 rounded-2xl p-2.5 sm:p-3 shadow-md select-none transition-all">
+      {/* Cabecera Plegable del Acordeón */}
+      <div className="flex items-center justify-between gap-2">
+        <button
+          type="button"
+          onClick={() => setIsOpen((prev) => !prev)}
+          className="flex items-center gap-2 text-left flex-1 min-w-0 group cursor-pointer"
+        >
+          <div className="w-7 h-7 rounded-xl bg-gradient-to-br from-amber-500/20 to-purple-500/20 border border-amber-500/30 flex items-center justify-center shrink-0">
+            <Shuffle className="w-3.5 h-3.5 text-amber-400 group-hover:rotate-180 transition-transform duration-300" />
+          </div>
+          <div className="flex flex-col min-w-0">
+            <div className="flex items-center gap-1.5 flex-wrap">
+              <span className="text-xs sm:text-sm font-black text-slate-100 dark:text-white">
+                🔀 Intercambio Modal
+              </span>
+              <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded-full bg-amber-400/15 text-amber-300 border border-amber-400/30 shrink-0">
+                Tonalidad {tonalityRoot}
+              </span>
+            </div>
+            <span className="text-[10px] text-slate-400 truncate">
+              Acordes prestados de modos paralelos (Eólico, Dórico, Lidio, Mixolidio, Frigio)
+            </span>
+          </div>
+        </button>
+
+        <div className="flex items-center gap-1.5 shrink-0">
+          <button
+            type="button"
+            onClick={() => setIsOpen((prev) => !prev)}
+            className="px-2.5 py-1 rounded-xl bg-slate-950 dark:bg-slate-900 hover:bg-slate-800 text-xs font-bold text-slate-300 border border-slate-800 flex items-center gap-1 transition-all"
+          >
+            <span className="text-[11px] font-mono">{isOpen ? 'Plegar' : 'Explorar'}</span>
+            {isOpen ? <ChevronUp className="w-3.5 h-3.5 text-amber-400" /> : <ChevronDown className="w-3.5 h-3.5 text-amber-400" />}
+          </button>
+        </div>
+      </div>
+
+      {/* Contenido Desplegable */}
+      {isOpen && innerContent}
     </div>
   );
 }

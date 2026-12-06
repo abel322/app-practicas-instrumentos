@@ -1,8 +1,9 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { X, Plus, Trash2, Save, Music2 } from 'lucide-react';
 import { getImprovOptionsForChord } from '@/lib/music-theory/chordImprovOptions';
+import { ProgressionDef } from '@/lib/music-theory/fretboard';
 
 export interface CustomChordStep {
   degreeLabel: string;
@@ -39,17 +40,42 @@ interface CreateProgressionModalProps {
   isOpen: boolean;
   onClose: () => void;
   onCreated: (newProgression: any) => void;
+  editingProgression?: ProgressionDef | null;
+  onUpdated?: (updatedProgression: any) => void;
 }
+
+const FIXED_CATEGORIES = ['Personalizada', 'Jazz / Blues', 'Pop / Worship', 'Rock / Alternativo'];
 
 export function CreateProgressionModal({
   isOpen,
   onClose,
   onCreated,
+  editingProgression,
+  onUpdated,
 }: CreateProgressionModalProps) {
   const [name, setName] = useState('');
   const [category, setCategory] = useState('Personalizada');
   const [chords, setChords] = useState<CustomChordStep[]>([]);
   const [isSubmitting, setIsSubmitting] = useState(false);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    if (editingProgression) {
+      setName(editingProgression.name.replace(/^★\s*/, ''));
+      setCategory(editingProgression.genre || 'Personalizada');
+      setChords(
+        editingProgression.steps.map((s) => ({
+          degreeLabel: s.roman,
+          bars: s.bars || 2,
+          assignedImprovResourceId: s.assignedImprovResourceId || 'default',
+        }))
+      );
+    } else {
+      setName('');
+      setCategory('Personalizada');
+      setChords([]);
+    }
+  }, [isOpen, editingProgression]);
 
   if (!isOpen) return null;
 
@@ -79,6 +105,30 @@ export function CreateProgressionModal({
 
     setIsSubmitting(true);
     try {
+      if (editingProgression) {
+        const res = await fetch(`/api/progressions/${encodeURIComponent(editingProgression.id)}`, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ name: name.trim(), category, chords }),
+        });
+
+        if (res.ok) {
+          const updated = await res.json();
+          onUpdated?.(updated);
+          onClose();
+        } else {
+          const fallbackUpdated = {
+            id: editingProgression.id,
+            name: name.trim(),
+            category,
+            chordsJson: chords,
+          };
+          onUpdated?.(fallbackUpdated);
+          onClose();
+        }
+        return;
+      }
+
       const res = await fetch('/api/progressions', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -107,17 +157,28 @@ export function CreateProgressionModal({
       }
     } catch (err) {
       console.error(err);
-      const fallbackCreated = {
-        id: `custom_${Date.now()}`,
-        name: name.trim(),
-        category,
-        chordsJson: chords,
-        createdAt: new Date().toISOString(),
-      };
-      onCreated(fallbackCreated);
-      onClose();
-      setName('');
-      setChords([]);
+      if (editingProgression) {
+        const fallbackUpdated = {
+          id: editingProgression.id,
+          name: name.trim(),
+          category,
+          chordsJson: chords,
+        };
+        onUpdated?.(fallbackUpdated);
+        onClose();
+      } else {
+        const fallbackCreated = {
+          id: `custom_${Date.now()}`,
+          name: name.trim(),
+          category,
+          chordsJson: chords,
+          createdAt: new Date().toISOString(),
+        };
+        onCreated(fallbackCreated);
+        onClose();
+        setName('');
+        setChords([]);
+      }
     } finally {
       setIsSubmitting(false);
     }
@@ -129,7 +190,11 @@ export function CreateProgressionModal({
         <div className="flex items-center justify-between p-4 border-b border-slate-800 bg-slate-950/70">
           <div className="flex items-center gap-2 text-cyan-400 font-bold text-sm">
             <Music2 className="w-4 h-4" />
-            <span>Crear Progresión & Asignar Improvisación</span>
+            <span>
+              {editingProgression
+                ? 'Editar Progresión & Asignar Improvisación'
+                : 'Crear Progresión & Asignar Improvisación'}
+            </span>
           </div>
           <button
             type="button"
@@ -160,6 +225,9 @@ export function CreateProgressionModal({
                 onChange={(e) => setCategory(e.target.value)}
                 className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-cyan-500"
               >
+                {!FIXED_CATEGORIES.includes(category) && (
+                  <option value={category}>{category}</option>
+                )}
                 <option value="Personalizada">Personalizada</option>
                 <option value="Jazz / Blues">Jazz / Blues</option>
                 <option value="Pop / Worship">Pop / Worship</option>
@@ -268,7 +336,13 @@ export function CreateProgressionModal({
               className="px-4 py-2 bg-gradient-to-r from-cyan-600 to-blue-600 hover:from-cyan-500 hover:to-blue-500 disabled:opacity-40 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-lg shadow-cyan-950/50"
             >
               <Save className="w-4 h-4" />
-              <span>{isSubmitting ? 'Guardando...' : 'Guardar Progresión'}</span>
+              <span>
+                {isSubmitting
+                  ? 'Guardando...'
+                  : editingProgression
+                  ? 'Guardar Cambios'
+                  : 'Guardar Progresión'}
+              </span>
             </button>
           </div>
         </form>
