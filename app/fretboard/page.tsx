@@ -2685,6 +2685,10 @@ export default function FretboardPage() {
       return scaleResult ? scaleResult.fretRange : [0, 12];
     }
     if (studyMode === 'chords') {
+      const chordFrets = (activeCagedChord?.notes || []).map((n) => n.fret);
+      if (chordFrets.length > 0) {
+        return [Math.min(...chordFrets), Math.max(...chordFrets)];
+      }
       return getCagedBoxFretRange(activeCagedBoxId, cleanRootNote);
     }
     if (studyMode === 'progressions') {
@@ -2785,6 +2789,7 @@ export default function FretboardPage() {
     studyMode,
     scaleViewMode,
     activeCagedBoxId,
+    activeCagedChord,
     activeStepConfig,
     threeToTwoLayout,
     scaleSystem,
@@ -2899,11 +2904,11 @@ export default function FretboardPage() {
     if (studyMode === 'chords') {
       const box = CAGED_BOX_DEFINITIONS.find((b) => b.id === activeCagedBoxId);
       const chordName = activeCagedChord?.chordName || cleanRootNote;
-      const frettedNotes = (activeCagedChord?.notes || []).map((n) => n.fret).filter((f) => f > 0);
+      const chordFrets = (activeCagedChord?.notes || []).map((n) => n.fret);
       let rangeStr = '';
-      if (frettedNotes.length > 0) {
-        const minF = Math.min(...frettedNotes);
-        const maxF = Math.max(...frettedNotes);
+      if (chordFrets.length > 0) {
+        const minF = Math.min(...chordFrets);
+        const maxF = Math.max(...chordFrets);
         rangeStr = minF === maxF ? `Tr. ${minF}` : `Tr. ${minF}–${maxF}`;
       } else if (fretFocusRange) {
         rangeStr = `Tr. ${fretFocusRange[0]}–${fretFocusRange[1]}`;
@@ -3185,6 +3190,8 @@ export default function FretboardPage() {
           scrollTriggerKey={
             studyMode === 'progressions'
               ? `prog_${selectedProgressionId}_${currentProgressionStepIndex}_${previewBorrowedChord?.id || ''}`
+              : studyMode === 'chords'
+              ? `chords_${cleanRootNote}_${tonalityMode}_${activeCagedBoxId}_${activeChordDegreeIndex}_${activeExtensionFamily}_${activeVariationId || ''}`
               : undefined
           }
           isEditorActive={

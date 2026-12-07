@@ -5,6 +5,10 @@ import {
   getCleanNoteNameForTonality,
   getPitchClass,
 } from '@/lib/music/diatonicSpelling';
+import {
+  buildTransportableCagedVoicing,
+  resolveTemplateKeyForDegree,
+} from './cagedChordTemplates';
 
 export type ChordExtensionFamily = 
   | 'triad' 
@@ -3103,42 +3107,41 @@ export function getCagedDiatonicChords(
     const chordName = `${chordRootName}${formulaDef.labelSuffix}`;
     const fullName = `${formulaDef.roman} - ${chordName}`;
 
-    let rawNotes: RawNote[] = [];
+    if (!isBass) {
+      const templateKey = resolveTemplateKeyForDegree(degConfig, extension);
+      const guitarNotes = buildTransportableCagedVoicing(chordRootMidi, boxId, templateKey);
+      return {
+        degreeRoman: formulaDef.roman,
+        degreeName: formulaDef.fullNameSuffix,
+        chordName,
+        fullName,
+        chordType: formulaDef.chordType,
+        rootNote: chordRootName,
+        extension,
+        tonalityMode,
+        notes: guitarNotes,
+      };
+    }
 
-    if (isBass) {
-      const boxCatalog = BASS_CAGED_VOICINGS_C_MAJOR[boxId] || BASS_CAGED_VOICINGS_C_MAJOR[1];
-      const baseTriad = boxCatalog[degIdx] || [];
-      if (extension === 'triad') {
-        rawNotes = baseTriad;
-      } else {
-        rawNotes = baseTriad.map((n) => {
-          if (extension === 'suspended') {
-            if (n.intervalLabel === '3') {
-              const susInt = formulaDef.intervals.find((i) => i.label === '4' || i.label === '2');
-              return { ...n, intervalLabel: susInt ? susInt.label : '4' };
-            }
-            if (n.intervalLabel === 'b3') {
-              const susInt = formulaDef.intervals.find((i) => i.label === '4' || i.label === '2');
-              return { ...n, intervalLabel: susInt ? susInt.label : '2' };
-            }
-          }
-          return n;
-        });
-      }
+    let rawNotes: RawNote[] = [];
+    const boxCatalog = BASS_CAGED_VOICINGS_C_MAJOR[boxId] || BASS_CAGED_VOICINGS_C_MAJOR[1];
+    const baseTriad = boxCatalog[degIdx] || [];
+    if (extension === 'triad') {
+      rawNotes = baseTriad;
     } else {
-      // Guitarra: buscar en catálogo de extensiones o en el de tríadas
-      if (extension === 'triad') {
-        const boxCatalog = GUITAR_CAGED_VOICINGS_C_MAJOR[boxId] || GUITAR_CAGED_VOICINGS_C_MAJOR[1];
-        rawNotes = boxCatalog[degIdx] || [];
-      } else {
-        const extCatalog = GUITAR_CAGED_VOICINGS_EXTENSIONS_C_MAJOR[extension]?.[boxId];
-        if (extCatalog && extCatalog[degIdx] && extCatalog[degIdx].length > 0) {
-          rawNotes = extCatalog[degIdx];
-        } else {
-          const boxCatalog = GUITAR_CAGED_VOICINGS_C_MAJOR[boxId] || GUITAR_CAGED_VOICINGS_C_MAJOR[1];
-          rawNotes = boxCatalog[degIdx] || [];
+      rawNotes = baseTriad.map((n) => {
+        if (extension === 'suspended') {
+          if (n.intervalLabel === '3') {
+            const susInt = formulaDef.intervals.find((i) => i.label === '4' || i.label === '2');
+            return { ...n, intervalLabel: susInt ? susInt.label : '4' };
+          }
+          if (n.intervalLabel === 'b3') {
+            const susInt = formulaDef.intervals.find((i) => i.label === '4' || i.label === '2');
+            return { ...n, intervalLabel: susInt ? susInt.label : '2' };
+          }
         }
-      }
+        return n;
+      });
     }
 
     if (tonalityMode !== 'ionian') {
@@ -3149,11 +3152,11 @@ export function getCagedDiatonicChords(
         tonalityMode,
         extension,
         formulaDef,
-        isBass
+        true
       );
     }
 
-    // Transponer trastes con control de límites para 24 trastes
+    // Transponer trastes con control de límites para 24 trastes (bajo)
     const transposedNotes = rawNotes.map((n) => {
       let tFret = n.fret + transposeOffset;
       if (tFret > 24) tFret -= 12;

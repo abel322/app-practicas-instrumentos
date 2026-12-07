@@ -10,6 +10,10 @@ import {
   getCleanNoteNameForTonality,
   getPitchClass,
 } from '@/lib/music/diatonicSpelling';
+import {
+  buildTransportableCagedVoicing,
+  variationIdToTemplateKey,
+} from './cagedChordTemplates';
 
 export interface ChordTensionVariation {
   id: string;
@@ -868,6 +872,60 @@ export function applyChordTensionVariation(
   const modeCatalog = TONALITY_DEGREES_CATALOG[activeMode] || TONALITY_DEGREES_CATALOG.ionian;
   const foundDegIdx = modeCatalog.findIndex((d) => d.roman === baseChord.degreeRoman);
   const degIdx = foundDegIdx >= 0 ? foundDegIdx : 0;
+
+  const formatVariationName = (): string => {
+    if (variation.id === 'maj_std') return `${baseChord.rootNote}maj7`;
+    if (variation.id === 'dom_std') return `${baseChord.rootNote}7`;
+    if (variation.id === 'min_std') return `${baseChord.rootNote}m7`;
+    if (variation.id === 'dim_half_std' || variation.id === 'dim_half') {
+      return `${baseChord.rootNote}m7(♭5)`;
+    }
+    if (variation.id === 'dim_full_std' || variation.id === 'dim_full') {
+      return `${baseChord.rootNote}°7`;
+    }
+    if (variation.id === 'min_maj_std') return `${baseChord.rootNote}m(maj7)`;
+    if (variation.id === 'aug_std') return `${baseChord.rootNote}maj7(♯5)`;
+    if (variation.id === 'dom_s9') return `${baseChord.rootNote}7(♯9)`;
+    if (variation.id === 'dom_b9') return `${baseChord.rootNote}7(♭9)`;
+    if (variation.id === 'dom_s11') return `${baseChord.rootNote}7(♯11)`;
+    if (variation.id === 'dom_b13') return `${baseChord.rootNote}7(♭13)`;
+    if (variation.id === 'dom_alt') return `${baseChord.rootNote}7alt`;
+    if (variation.id === 'dom_slash') {
+      const ivRoot = getDegreeRoot(cleanKeyRoot, 5, activeMode);
+      return `${ivRoot}/${baseChord.rootNote}`;
+    }
+    if (variation.id === 'maj_6') return `${baseChord.rootNote}6`;
+    if (variation.id === 'maj_69') return `${baseChord.rootNote}6/9`;
+    if (variation.id === 'maj_add9') return `${baseChord.rootNote}add9`;
+    if (variation.id === 'maj_slash') {
+      const isDeg0 = degIdx === 0;
+      const iiRoot = getDegreeRoot(cleanKeyRoot, isDeg0 ? 2 : 7, activeMode);
+      return `${iiRoot}/${baseChord.rootNote}`;
+    }
+    if (variation.id === 'min_6') return `${baseChord.rootNote}m6`;
+    if (variation.id === 'min_11') return `${baseChord.rootNote}m11`;
+    if (variation.id === 'min_add9') return `${baseChord.rootNote}m(add9)`;
+    return baseChord.chordName;
+  };
+
+  if (!isBass) {
+    const templateKey = variationIdToTemplateKey(variation.id);
+    if (templateKey) {
+      const chordRootPitch = getPitchClass(baseChord.rootNote);
+      const guitarNotes = buildTransportableCagedVoicing(
+        chordRootPitch,
+        cagedBoxId,
+        templateKey
+      );
+      const formattedChordName = formatVariationName();
+      return {
+        ...baseChord,
+        chordName: formattedChordName,
+        fullName: `${baseChord.degreeRoman} - ${formattedChordName} (${variation.fullName})`,
+        notes: guitarNotes,
+      };
+    }
+  }
 
   if (isStandardVariation(variation.id)) {
     const seventhChords = getCagedDiatonicChords(
