@@ -14,7 +14,8 @@ export const GlobalNavbar: React.FC = () => {
   // Determinar pestaña activa
   const isDrumsActive = pathname === '/' || pathname.startsWith('/drums') || pathname.startsWith('/practice');
   const isStringsActive = pathname.startsWith('/strings');
-  const isPianoActive = pathname.startsWith('/piano') || pathname.startsWith('/keys');
+  const isPianoHarmonyActive = pathname.startsWith('/piano-harmony');
+  const isPianoActive = (pathname.startsWith('/piano') && !isPianoHarmonyActive) || pathname.startsWith('/keys');
   const isFretboardActive = pathname.startsWith('/fretboard') || pathname.startsWith('/harmonics');
   const isMasteryActive = pathname.startsWith('/mastery');
   const isBuilderActive = pathname.startsWith('/admin') || pathname.startsWith('/studio-builder');
@@ -49,6 +50,14 @@ export const GlobalNavbar: React.FC = () => {
       href: '/fretboard',
       icon: Sparkles,
       active: isFretboardActive,
+      badge: 'EXPLORADOR',
+      badgeClass: 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/40 shadow-[0_0_10px_rgba(16,185,129,0.2)]',
+    },
+    {
+      name: '🎹 Teclado & Armonía',
+      href: '/piano-harmony',
+      icon: KeyboardMusic,
+      active: isPianoHarmonyActive,
       badge: 'EXPLORADOR',
       badgeClass: 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/40 shadow-[0_0_10px_rgba(16,185,129,0.2)]',
     },
@@ -94,7 +103,7 @@ export const GlobalNavbar: React.FC = () => {
               <Link
                 key={link.href}
                 href={link.href}
-                className={`relative px-3.5 py-2 rounded-xl text-xs font-semibold flex items-center gap-2 transition-colors select-none ${
+                className={`relative px-2.5 xl:px-3.5 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap transition-colors select-none ${
                   link.active 
                     ? 'text-white dark:text-zinc-950 font-bold' 
                     : 'text-slate-700 hover:text-slate-950 hover:bg-slate-300/60 dark:text-zinc-400 dark:hover:text-white dark:hover:bg-transparent'
