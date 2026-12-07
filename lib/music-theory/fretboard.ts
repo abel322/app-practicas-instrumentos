@@ -921,6 +921,19 @@ export function getChordVoicings(
 }
 
 // Progresiones Armónicas de Estudio
+export type ProgressionFretboardSystem = 'all' | 'caged' | '3nps' | 'three_to_two';
+export type ProgressionStepViewMode = 'chord_tones' | 'both';
+
+export interface ProgressionStepConfig {
+  scaleId?: string;
+  system?: ProgressionFretboardSystem;
+  cagedBoxId?: number;
+  boxIndex?: number;
+  npsPatternId?: number;
+  threeToTwoPattern?: string;
+  viewMode?: ProgressionStepViewMode;
+}
+
 export interface ProgressionStep {
   roman: string;
   name: string;
@@ -930,6 +943,12 @@ export interface ProgressionStep {
   scaleId?: string;
   assignedImprovResourceId?: string;
   isBorrowed?: boolean;
+  system?: ProgressionFretboardSystem;
+  cagedBoxId?: number;
+  boxIndex?: number;
+  npsPatternId?: number;
+  threeToTwoPattern?: string;
+  viewMode?: ProgressionStepViewMode;
 }
 
 export interface ProgressionDef {
@@ -1121,19 +1140,101 @@ export function isBorrowedDegreeLabel(degreeLabel: string): boolean {
   );
 }
 
+export function normalizeProgressionSystem(
+  raw: unknown
+): ProgressionFretboardSystem | undefined {
+  if (typeof raw !== 'string') return undefined;
+  const val = raw.trim().toLowerCase();
+  if (val === 'all' || val === 'full') return 'all';
+  if (val === 'caged') return 'caged';
+  if (val === '3nps') return '3nps';
+  if (val === 'three_to_two' || val === '3to2') return 'three_to_two';
+  return undefined;
+}
+
+export function normalizeProgressionViewMode(
+  raw: unknown
+): ProgressionStepViewMode | undefined {
+  if (typeof raw !== 'string') return undefined;
+  const val = raw.trim().toLowerCase();
+  if (val === 'chord' || val === 'chord_tones') return 'chord_tones';
+  if (val === 'scale' || val === 'both' || val === 'scale_mode') return 'both';
+  return undefined;
+}
+
+export function normalizeCagedBoxId(
+  cagedBoxId: unknown,
+  boxIndex?: unknown
+): number | undefined {
+  if (typeof cagedBoxId === 'number' && Number.isInteger(cagedBoxId) && cagedBoxId >= 1 && cagedBoxId <= 5) {
+    return cagedBoxId;
+  }
+  if (typeof boxIndex === 'number' && Number.isInteger(boxIndex) && boxIndex >= 0 && boxIndex <= 4) {
+    return boxIndex + 1;
+  }
+  return undefined;
+}
+
+export function normalizeNpsPatternId(raw: unknown): number | undefined {
+  if (typeof raw === 'number' && Number.isInteger(raw) && raw >= 1 && raw <= 7) {
+    return raw;
+  }
+  return undefined;
+}
+
+export function normalizeThreeToTwoPattern(raw: unknown): string | undefined {
+  if (typeof raw !== 'string') return undefined;
+  const trimmed = raw.trim();
+  return trimmed.startsWith('32_p') ? trimmed : undefined;
+}
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export function extractProgressionStepConfig(raw: any): ProgressionStepConfig {
+  if (!raw || typeof raw !== 'object') return {};
+  const scaleRaw = raw.scaleId ?? raw.modeId ?? raw.assignedImprovResourceId;
+  const scaleId = typeof scaleRaw === 'string' && scaleRaw.trim() ? normalizeScaleId(scaleRaw) : undefined;
+  const system = normalizeProgressionSystem(raw.system ?? raw.fretboardSystem);
+  const cagedBoxId = normalizeCagedBoxId(raw.cagedBoxId ?? raw.selectedBox, raw.boxIndex);
+  const boxIndex = cagedBoxId !== undefined ? cagedBoxId - 1 : undefined;
+  const npsPatternId = normalizeNpsPatternId(raw.npsPatternId ?? raw.selectedNpsPattern);
+  const threeToTwoPattern = normalizeThreeToTwoPattern(
+    raw.threeToTwoPattern ?? raw.selectedThreeToTwoPattern
+  );
+  const viewMode = normalizeProgressionViewMode(raw.viewMode);
+
+  const config: ProgressionStepConfig = {};
+  if (scaleId !== undefined) config.scaleId = scaleId;
+  if (system !== undefined) config.system = system;
+  if (cagedBoxId !== undefined) {
+    config.cagedBoxId = cagedBoxId;
+    config.boxIndex = boxIndex;
+  }
+  if (npsPatternId !== undefined) config.npsPatternId = npsPatternId;
+  if (threeToTwoPattern !== undefined) config.threeToTwoPattern = threeToTwoPattern;
+  if (viewMode !== undefined) config.viewMode = viewMode;
+  return config;
+}
+
 export function parseDegreeLabelToStep(
   degreeLabel: string,
   bars: number = 2,
   scaleOrResourceId?: string,
-  isBorrowed?: boolean
+  isBorrowed?: boolean,
+  stepConfig?: ProgressionStepConfig
 ): ProgressionStep {
   const mapped = DEGREE_MAPPING[degreeLabel] || {
     semitoneOffset: 0,
     chordKey: 'major' as ChordKey,
     name: `Grado ${degreeLabel}`,
   };
-  const normalizedScale = normalizeScaleId(scaleOrResourceId);
+  const normalizedScale = normalizeScaleId(stepConfig?.scaleId ?? scaleOrResourceId);
   const borrowedFlag = Boolean(isBorrowed || isBorrowedDegreeLabel(degreeLabel));
+  const system = normalizeProgressionSystem(stepConfig?.system);
+  const cagedBoxId = normalizeCagedBoxId(stepConfig?.cagedBoxId, stepConfig?.boxIndex);
+  const npsPatternId = normalizeNpsPatternId(stepConfig?.npsPatternId);
+  const threeToTwoPattern = normalizeThreeToTwoPattern(stepConfig?.threeToTwoPattern);
+  const viewMode = normalizeProgressionViewMode(stepConfig?.viewMode);
+
   return {
     roman: degreeLabel,
     name: mapped.name,
@@ -1143,6 +1244,11 @@ export function parseDegreeLabelToStep(
     scaleId: normalizedScale,
     assignedImprovResourceId: normalizedScale,
     ...(borrowedFlag ? { isBorrowed: true } : {}),
+    ...(system !== undefined ? { system } : {}),
+    ...(cagedBoxId !== undefined ? { cagedBoxId, boxIndex: cagedBoxId - 1 } : {}),
+    ...(npsPatternId !== undefined ? { npsPatternId } : {}),
+    ...(threeToTwoPattern !== undefined ? { threeToTwoPattern } : {}),
+    ...(viewMode !== undefined ? { viewMode } : {}),
   };
 }
 
@@ -1160,7 +1266,8 @@ export function convertCustomProgressionToDef(record: {
     const degreeLabel = c?.degreeLabel || c?.degree || c?.roman || 'I';
     const bars = Number(c?.bars) || 2;
     const rawScale = c?.scaleId || c?.modeId || c?.assignedImprovResourceId || 'auto';
-    return parseDegreeLabelToStep(degreeLabel, bars, rawScale, Boolean(c?.isBorrowed));
+    const stepConfig = extractProgressionStepConfig(c);
+    return parseDegreeLabelToStep(degreeLabel, bars, rawScale, Boolean(c?.isBorrowed), stepConfig);
   });
   return {
     id: record.id,
@@ -1176,6 +1283,11 @@ export function convertCustomProgressionToDef(record: {
 export function serializeProgressionStepsForStorage(steps: ProgressionStep[]) {
   return steps.map((s) => {
     const scaleId = normalizeScaleId(s.scaleId ?? s.assignedImprovResourceId);
+    const system = normalizeProgressionSystem(s.system);
+    const cagedBoxId = normalizeCagedBoxId(s.cagedBoxId, s.boxIndex);
+    const npsPatternId = normalizeNpsPatternId(s.npsPatternId);
+    const threeToTwoPattern = normalizeThreeToTwoPattern(s.threeToTwoPattern);
+    const viewMode = normalizeProgressionViewMode(s.viewMode);
     return {
       degreeLabel: s.roman,
       degree: s.roman,
@@ -1183,6 +1295,11 @@ export function serializeProgressionStepsForStorage(steps: ProgressionStep[]) {
       scaleId,
       assignedImprovResourceId: scaleId,
       ...(s.isBorrowed ? { isBorrowed: true } : {}),
+      ...(system !== undefined ? { system } : {}),
+      ...(cagedBoxId !== undefined ? { cagedBoxId, boxIndex: cagedBoxId - 1 } : {}),
+      ...(npsPatternId !== undefined ? { npsPatternId } : {}),
+      ...(threeToTwoPattern !== undefined ? { threeToTwoPattern } : {}),
+      ...(viewMode !== undefined ? { viewMode } : {}),
     };
   });
 }

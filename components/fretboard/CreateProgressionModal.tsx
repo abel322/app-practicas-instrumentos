@@ -7,7 +7,11 @@ import {
   findImprovResourceById,
   normalizeScaleId,
 } from '@/lib/music-theory/chordImprovOptions';
-import { ProgressionDef } from '@/lib/music-theory/fretboard';
+import {
+  ProgressionDef,
+  ProgressionFretboardSystem,
+  ProgressionStepViewMode,
+} from '@/lib/music-theory/fretboard';
 
 export interface CustomChordStep {
   degreeLabel: string;
@@ -15,6 +19,12 @@ export interface CustomChordStep {
   scaleId?: string;
   assignedImprovResourceId?: string;
   isBorrowed?: boolean;
+  system?: ProgressionFretboardSystem;
+  cagedBoxId?: number;
+  boxIndex?: number;
+  npsPatternId?: number;
+  threeToTwoPattern?: string;
+  viewMode?: ProgressionStepViewMode;
 }
 
 const AVAILABLE_DEGREES = [
@@ -78,6 +88,11 @@ export function CreateProgressionModal({
             scaleId,
             assignedImprovResourceId: scaleId,
             ...(s.isBorrowed ? { isBorrowed: true } : {}),
+            ...(s.system !== undefined ? { system: s.system } : {}),
+            ...(s.cagedBoxId !== undefined ? { cagedBoxId: s.cagedBoxId, boxIndex: s.cagedBoxId - 1 } : s.boxIndex !== undefined ? { boxIndex: s.boxIndex, cagedBoxId: s.boxIndex + 1 } : {}),
+            ...(s.npsPatternId !== undefined ? { npsPatternId: s.npsPatternId } : {}),
+            ...(s.threeToTwoPattern !== undefined ? { threeToTwoPattern: s.threeToTwoPattern } : {}),
+            ...(s.viewMode !== undefined ? { viewMode: s.viewMode } : {}),
           };
         })
       );
@@ -136,6 +151,11 @@ export function CreateProgressionModal({
         scaleId,
         assignedImprovResourceId: scaleId,
         ...(c.isBorrowed ? { isBorrowed: true } : {}),
+        ...(c.system !== undefined ? { system: c.system } : {}),
+        ...(c.cagedBoxId !== undefined ? { cagedBoxId: c.cagedBoxId, boxIndex: c.cagedBoxId - 1 } : c.boxIndex !== undefined ? { boxIndex: c.boxIndex, cagedBoxId: c.boxIndex + 1 } : {}),
+        ...(c.npsPatternId !== undefined ? { npsPatternId: c.npsPatternId } : {}),
+        ...(c.threeToTwoPattern !== undefined ? { threeToTwoPattern: c.threeToTwoPattern } : {}),
+        ...(c.viewMode !== undefined ? { viewMode: c.viewMode } : {}),
       };
     });
 

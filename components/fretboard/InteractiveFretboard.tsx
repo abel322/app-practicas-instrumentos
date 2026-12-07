@@ -408,6 +408,7 @@ export interface InteractiveFretboardProps {
   onPrevBox?: () => void;
   onNextBox?: () => void;
   chordBadge?: string;
+  scrollTriggerKey?: string | number;
 }
 
 // Inlays estándar: simples en 3, 5, 7, 9, 15, 17, 19, 21; dobles en 12 y 24
@@ -440,6 +441,7 @@ export const InteractiveFretboard: React.FC<InteractiveFretboardProps> = ({
   onPrevBox,
   onNextBox,
   chordBadge,
+  scrollTriggerKey,
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const [internalViewMode, setInternalViewMode] = useState<'scroll' | 'fit'>('scroll');
@@ -880,7 +882,7 @@ export const InteractiveFretboard: React.FC<InteractiveFretboardProps> = ({
       cancelAnimationFrame(raf1);
       if (raf2) cancelAnimationFrame(raf2);
     };
-  }, [visibleNotesSignature, minActiveFret, totalFrets, viewMode, isEditorActive, scrollToActiveFrets]);
+  }, [visibleNotesSignature, minActiveFret, totalFrets, viewMode, isEditorActive, scrollTriggerKey, scrollToActiveFrets]);
 
   const handleFocusActiveNotes = useCallback(() => {
     if (activeNotes.length === 0) {
