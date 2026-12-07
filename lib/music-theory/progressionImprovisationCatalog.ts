@@ -44,8 +44,12 @@ function extractRootFromSymbol(chordSymbol: string, fallbackRoot: string): strin
 }
 
 function inferChordKey(chordSymbol: string, degreeLabel: string): ChordKey {
-  if (chordSymbol.endsWith('m7b5') || degreeLabel.includes('ø')) return 'm7b5';
-  if (chordSymbol.endsWith('dim7') || degreeLabel.includes('°')) return 'dim7';
+  if (chordSymbol.endsWith('m7b5') || degreeLabel.includes('m7b5') || degreeLabel.includes('ø')) return 'm7b5';
+  if (chordSymbol.endsWith('dim7') || degreeLabel.includes('dim7') || degreeLabel.includes('°')) return 'dim7';
+  if (chordSymbol.includes('m(maj7)') || chordSymbol.endsWith('mmaj7') || degreeLabel.includes('m(maj7)')) return 'mmaj7';
+  if (chordSymbol.endsWith('m6') || degreeLabel.includes('m6')) return 'm6';
+  if (chordSymbol.endsWith('7b9') || chordSymbol.endsWith('7♭9') || degreeLabel.includes('7b9') || degreeLabel.includes('7♭9')) return 'dom7b9';
+  if (chordSymbol.endsWith('7#11') || degreeLabel.includes('7#11')) return 'dom7sharp11';
   if (chordSymbol.endsWith('maj7') || degreeLabel.includes('maj7')) return 'maj7';
   if (chordSymbol.endsWith('m7') || /^(ii|iii|vi)7/.test(degreeLabel)) return 'm7';
   if (chordSymbol.endsWith('7') || degreeLabel.endsWith('7')) return 'dom7';
@@ -72,7 +76,17 @@ export function getImprovisationGuide(
     'Modo mayor luminoso y estable; enfatiza la 3ª mayor y 7ª mayor en resoluciones.';
   let alternatives: { name: string; scaleNotes: string[] }[] = [];
 
-  if (/m7b5|ø|°|vii/i.test(normalizedRoman)) {
+  if (/dim7|°/i.test(normalizedRoman) && !/m7b5/i.test(normalizedRoman)) {
+    scaleKey = 'harmonic_minor';
+    modeLabel = `${chordRoot} Disminuida / Menor Armónica`;
+    description = 'Sensible disminuida 7 propia de la escala Menor Armónica (VIIdim7).';
+    alternatives = [
+      {
+        name: `Arpegio Disminuido 7 de ${chordRoot}`,
+        scaleNotes: buildScaleNotes(chordRoot, [0, 3, 6, 9]),
+      },
+    ];
+  } else if (/m7b5|ø|vii/i.test(normalizedRoman) && !/viim7/i.test(normalizedRoman)) {
     scaleKey = 'locrian';
     modeLabel = `${chordRoot} Locrio`;
     description = 'Modo de acorde semidisminuido con 5ª disminuida (♭5).';
@@ -80,6 +94,41 @@ export function getImprovisationGuide(
       {
         name: `Arpegio Semidisminuido de ${chordRoot}`,
         scaleNotes: buildScaleNotes(chordRoot, [0, 3, 6, 10]),
+      },
+    ];
+  } else if (/^immaj7$|^Im\(maj7\)$/i.test(normalizedRoman)) {
+    scaleKey = 'melodic_minor';
+    modeLabel = `${chordRoot} Menor Melódica`;
+    description = 'Tónica menor con 6ª mayor y 7ª mayor característica de la Menor Melódica.';
+    alternatives = [];
+  } else if (/^im7$/i.test(normalizedRoman)) {
+    scaleKey = 'minor_natural';
+    modeLabel = `${chordRoot} Eólico (Im7 Paralelo)`;
+    description = 'Tónica menor paralela prestada del modo Eólico.';
+    alternatives = [
+      {
+        name: `Pentatónica Menor de ${chordRoot}`,
+        scaleNotes: buildScaleNotes(chordRoot, SCALES_CATALOG.pentatonic_minor.intervals),
+      },
+    ];
+  } else if (/^(♭|b)Vmaj7/i.test(normalizedRoman)) {
+    scaleKey = 'lydian';
+    modeLabel = `${chordRoot} Lidio (♭Vmaj7 Locrio)`;
+    description = 'Color cinematográfico/jazz del grado ♭Vmaj7 prestado del modo Locrio.';
+    alternatives = [
+      {
+        name: `Pentatónica Mayor de ${chordRoot}`,
+        scaleNotes: buildScaleNotes(chordRoot, SCALES_CATALOG.pentatonic_major.intervals),
+      },
+    ];
+  } else if (/^(♭|b)VIm7/i.test(normalizedRoman)) {
+    scaleKey = 'dorian';
+    modeLabel = `${chordRoot} Dórico (♭VIm7 Locrio)`;
+    description = 'Acorde menor 7 sobre el sexto grado bemol prestado del modo Locrio.';
+    alternatives = [
+      {
+        name: `Pentatónica Menor de ${chordRoot}`,
+        scaleNotes: buildScaleNotes(chordRoot, SCALES_CATALOG.pentatonic_minor.intervals),
       },
     ];
   } else if (/^(♭|b)VI/i.test(normalizedRoman)) {
@@ -90,6 +139,16 @@ export function getImprovisationGuide(
       {
         name: `Pentatónica Mayor de ${chordRoot}`,
         scaleNotes: buildScaleNotes(chordRoot, SCALES_CATALOG.pentatonic_major.intervals),
+      },
+    ];
+  } else if (/^(♭|b)VIIm7/i.test(normalizedRoman)) {
+    scaleKey = 'dorian';
+    modeLabel = `${chordRoot} Dórico (♭VIIm7 Frigio)`;
+    description = 'Acorde menor 7 sobre el séptimo grado bemol prestado del modo Frigio.';
+    alternatives = [
+      {
+        name: `Pentatónica Menor de ${chordRoot}`,
+        scaleNotes: buildScaleNotes(chordRoot, SCALES_CATALOG.pentatonic_minor.intervals),
       },
     ];
   } else if (/^(♭|b)VII7/i.test(normalizedRoman)) {
@@ -110,6 +169,16 @@ export function getImprovisationGuide(
       {
         name: `Pentatónica Mayor de ${chordRoot}`,
         scaleNotes: buildScaleNotes(chordRoot, SCALES_CATALOG.pentatonic_major.intervals),
+      },
+    ];
+  } else if (/^(♭|b)IIIm7/i.test(normalizedRoman)) {
+    scaleKey = 'dorian';
+    modeLabel = `${chordRoot} Dórico (♭IIIm7 Frigio)`;
+    description = 'Acorde menor 7 sobre ♭III prestado del modo Frigio.';
+    alternatives = [
+      {
+        name: `Pentatónica Menor de ${chordRoot}`,
+        scaleNotes: buildScaleNotes(chordRoot, SCALES_CATALOG.pentatonic_minor.intervals),
       },
     ];
   } else if (/^(♭|b)III/i.test(normalizedRoman)) {
@@ -209,6 +278,11 @@ export function getImprovisationGuide(
         scaleNotes: buildScaleNotes(chordRoot, SCALES_CATALOG.blues.intervals),
       },
     ];
+  } else if (/^viim7$/i.test(normalizedRoman)) {
+    scaleKey = 'dorian';
+    modeLabel = `${chordRoot} Dórico (VIIm7 Lidio)`;
+    description = 'Acorde menor 7 sobre el séptimo grado prestado del modo Lidio.';
+    alternatives = [];
   } else if (/^vi/i.test(normalizedRoman)) {
     scaleKey = 'minor_natural';
     modeLabel = `${chordRoot} Eólico (Menor Natural)`;

@@ -5,6 +5,7 @@ import { Shuffle, Volume2, Plus, RefreshCw, ChevronDown, ChevronUp, Sparkles, Tr
 import {
   getModalInterchangeChords,
   BorrowedChordInfo,
+  ParallelModeType,
 } from '@/lib/music-theory/modalInterchange';
 
 export interface ModalInterchangePanelProps {
@@ -38,7 +39,10 @@ export function ModalInterchangePanel({
   onRemoveProgressionStep,
 }: ModalInterchangePanelProps) {
   const [isOpen, setIsOpen] = useState<boolean>(false);
+  const [selectedModeFilter, setSelectedModeFilter] = useState<'all' | ParallelModeType>('all');
   const groups = getModalInterchangeChords(tonalityRoot);
+  const visibleGroups =
+    selectedModeFilter === 'all' ? groups : groups.filter((g) => g.mode === selectedModeFilter);
 
   // Buscar el acorde activo seleccionado actualmente si existe
   const allBorrowedChords = groups.flatMap((g) => g.chords);
@@ -66,10 +70,39 @@ export function ModalInterchangePanel({
       : -1;
 
   const innerContent = (
-    <div className={embedded ? 'pt-2 mt-1 border-t border-slate-800/80 flex flex-col gap-2' : 'mt-3 pt-3 border-t border-slate-800/80 flex flex-col gap-3'}>
-          {/* Grupos de Modos Paralelos */}
-          <div className="flex flex-col gap-2.5">
-            {groups.map((group) => (
+    <div className={embedded ? 'pt-2 mt-1 border-t border-slate-800/80 flex flex-col gap-2' : 'mt-3 pt-3 border-t border-slate-800/80 flex flex-col gap-2.5'}>
+          {/* Filtros rápidos por modo paralelo (scroll horizontal en móvil) */}
+          <div className="flex items-center gap-1 overflow-x-auto no-scrollbar pb-0.5">
+            <button
+              type="button"
+              onClick={() => setSelectedModeFilter('all')}
+              className={`shrink-0 px-2.5 py-1 rounded-lg text-[10px] font-mono font-bold border transition-all ${
+                selectedModeFilter === 'all'
+                  ? 'bg-amber-400 text-slate-950 border-amber-300 font-black shadow-sm'
+                  : 'bg-slate-950 text-slate-400 hover:text-white border-slate-800'
+              }`}
+            >
+              Todos (8)
+            </button>
+            {groups.map((g) => (
+              <button
+                key={g.mode}
+                type="button"
+                onClick={() => setSelectedModeFilter(g.mode)}
+                className={`shrink-0 px-2.5 py-1 rounded-lg text-[10px] font-mono font-bold border transition-all ${
+                  selectedModeFilter === g.mode
+                    ? 'bg-cyan-500 text-slate-950 border-cyan-300 font-black shadow-sm'
+                    : 'bg-slate-950 text-slate-300 hover:text-white border-slate-800'
+                }`}
+              >
+                {g.shortLabel}
+              </button>
+            ))}
+          </div>
+
+          {/* Grupos de Modos Paralelos con scroll interno compacto */}
+          <div className="max-h-[210px] sm:max-h-[260px] overflow-y-auto pr-0.5 flex flex-col gap-2">
+            {visibleGroups.map((group) => (
               <div
                 key={group.mode}
                 className="flex flex-col gap-1.5 p-2 rounded-xl bg-slate-950/60 border border-slate-800/60"
@@ -93,8 +126,15 @@ export function ModalInterchangePanel({
                     const isSelected = activeBorrowedChordId === chord.id;
 
                     const isMajor = chord.chordKey === 'maj7' || chord.chordKey === 'major';
-                    const isMinor = chord.chordKey === 'm7' || chord.chordKey === 'minor';
-                    const isDominant = chord.chordKey === 'dom7';
+                    const isMinor =
+                      chord.chordKey === 'm7' ||
+                      chord.chordKey === 'minor' ||
+                      chord.chordKey === 'm6' ||
+                      chord.chordKey === 'mmaj7';
+                    const isDominant =
+                      chord.chordKey === 'dom7' ||
+                      chord.chordKey === 'dom7b9' ||
+                      chord.chordKey === 'dom7sharp11';
 
                     let badgeColor = isMajor
                       ? 'border-cyan-500/50 text-cyan-300'

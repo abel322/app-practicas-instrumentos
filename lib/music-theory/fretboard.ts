@@ -105,11 +105,34 @@ export const CHORDS_CATALOG = {
   m7: { name: 'Menor 7 (m7)', formula: [0, 3, 7, 10], labels: ['R', 'b3', '5', 'b7'] },
   m7b5: { name: 'Semidisminuido (m7b5)', formula: [0, 3, 6, 10], labels: ['R', 'b3', 'b5', 'b7'] },
   dim7: { name: 'Disminuido 7', formula: [0, 3, 6, 9], labels: ['R', 'b3', 'b5', 'bb7'] },
+  m6: { name: 'Menor 6 (m6)', formula: [0, 3, 7, 9], labels: ['R', 'b3', '5', '6'] },
+  dom7b9: { name: 'Dominante 7♭9', formula: [0, 4, 7, 10, 13], labels: ['R', '3', '5', 'b7', 'b9'] },
+  dom7sharp11: { name: 'Dominante 7#11', formula: [0, 4, 7, 10, 18], labels: ['R', '3', '5', 'b7', '#11'] },
+  mmaj7: { name: 'Menor Maj7', formula: [0, 3, 7, 11], labels: ['R', 'b3', '5', '7'] },
   sus4: { name: 'Suspendido 4 (sus4)', formula: [0, 5, 7], labels: ['R', '4', '5'] },
   add9: { name: 'Add9', formula: [0, 4, 7, 14], labels: ['R', '3', '5', '9'] },
 };
 
 export type ChordKey = keyof typeof CHORDS_CATALOG;
+
+export function getChordSuffix(chordKey: ChordKey): string {
+  switch (chordKey) {
+    case 'major':
+      return '';
+    case 'minor':
+      return 'm';
+    case 'dom7':
+      return '7';
+    case 'dom7b9':
+      return '7b9';
+    case 'dom7sharp11':
+      return '7#11';
+    case 'mmaj7':
+      return 'm(maj7)';
+    default:
+      return chordKey;
+  }
+}
 
 export type NoteRole = 'root' | 'third' | 'seventh' | 'fifth' | 'other';
 
@@ -1022,6 +1045,36 @@ const DEGREE_MAPPING: Record<string, { semitoneOffset: number; chordKey: ChordKe
   'IImaj7': { semitoneOffset: 2, chordKey: 'maj7', name: 'Segundo Maj7 (Intercambio Lidio)' },
   'viim7': { semitoneOffset: 11, chordKey: 'm7', name: 'Séptimo Menor 7 (Intercambio Lidio)' },
   'VIIm7': { semitoneOffset: 11, chordKey: 'm7', name: 'Séptimo Menor 7 (Intercambio Lidio)' },
+  'im7': { semitoneOffset: 0, chordKey: 'm7', name: 'Tónica Menor 7 (Intercambio Eólico)' },
+  'Im7': { semitoneOffset: 0, chordKey: 'm7', name: 'Tónica Menor 7 (Intercambio Eólico)' },
+  'vim7b5': { semitoneOffset: 9, chordKey: 'm7b5', name: 'Sexto Semidisminuido (Intercambio Dórico)' },
+  'VIm7b5': { semitoneOffset: 9, chordKey: 'm7b5', name: 'Sexto Semidisminuido (Intercambio Dórico)' },
+  '#ivm7b5': { semitoneOffset: 6, chordKey: 'm7b5', name: 'Cuarto Sostenido Semidisminuido (Intercambio Lidio)' },
+  '#IVm7b5': { semitoneOffset: 6, chordKey: 'm7b5', name: 'Cuarto Sostenido Semidisminuido (Intercambio Lidio)' },
+  'I7': { semitoneOffset: 0, chordKey: 'dom7', name: 'Tónica Dominante (Intercambio Mixolidio)' },
+  '♭viim7': { semitoneOffset: 10, chordKey: 'm7', name: 'Séptimo Bemol Menor 7 (Intercambio Frigio)' },
+  'bviim7': { semitoneOffset: 10, chordKey: 'm7', name: 'Séptimo Bemol Menor 7 (Intercambio Frigio)' },
+  '♭VIIm7': { semitoneOffset: 10, chordKey: 'm7', name: 'Séptimo Bemol Menor 7 (Intercambio Frigio)' },
+  'bVIIm7': { semitoneOffset: 10, chordKey: 'm7', name: 'Séptimo Bemol Menor 7 (Intercambio Frigio)' },
+  '♭iiim7': { semitoneOffset: 3, chordKey: 'm7', name: 'Tercer Bemol Menor 7 (Intercambio Frigio)' },
+  'biiim7': { semitoneOffset: 3, chordKey: 'm7', name: 'Tercer Bemol Menor 7 (Intercambio Frigio)' },
+  '♭IIIm7': { semitoneOffset: 3, chordKey: 'm7', name: 'Tercer Bemol Menor 7 (Intercambio Frigio)' },
+  'bIIIm7': { semitoneOffset: 3, chordKey: 'm7', name: 'Tercer Bemol Menor 7 (Intercambio Frigio)' },
+  '♭Vmaj7': { semitoneOffset: 6, chordKey: 'maj7', name: 'Quinto Bemol Maj7 (Intercambio Locrio)' },
+  'bVmaj7': { semitoneOffset: 6, chordKey: 'maj7', name: 'Quinto Bemol Maj7 (Intercambio Locrio)' },
+  '♭vim7': { semitoneOffset: 8, chordKey: 'm7', name: 'Sexto Bemol Menor 7 (Intercambio Locrio)' },
+  'bvim7': { semitoneOffset: 8, chordKey: 'm7', name: 'Sexto Bemol Menor 7 (Intercambio Locrio)' },
+  '♭VIm7': { semitoneOffset: 8, chordKey: 'm7', name: 'Sexto Bemol Menor 7 (Intercambio Locrio)' },
+  'bVIm7': { semitoneOffset: 8, chordKey: 'm7', name: 'Sexto Bemol Menor 7 (Intercambio Locrio)' },
+  'ivm6': { semitoneOffset: 5, chordKey: 'm6', name: 'Subdominante Menor 6 (Menor Armónica)' },
+  'IVm6': { semitoneOffset: 5, chordKey: 'm6', name: 'Subdominante Menor 6 (Menor Armónica)' },
+  'viidim7': { semitoneOffset: 11, chordKey: 'dim7', name: 'Séptimo Disminuido 7 (Menor Armónica)' },
+  'VIIdim7': { semitoneOffset: 11, chordKey: 'dim7', name: 'Séptimo Disminuido 7 (Menor Armónica)' },
+  'V7b9': { semitoneOffset: 7, chordKey: 'dom7b9', name: 'Dominante 7♭9 (Menor Armónica)' },
+  'V7♭9': { semitoneOffset: 7, chordKey: 'dom7b9', name: 'Dominante 7♭9 (Menor Armónica)' },
+  'IV7#11': { semitoneOffset: 5, chordKey: 'dom7sharp11', name: 'Cuarto Lidio Dominante (Menor Melódica)' },
+  'immaj7': { semitoneOffset: 0, chordKey: 'mmaj7', name: 'Tónica Menor Maj7 (Menor Melódica)' },
+  'Im(maj7)': { semitoneOffset: 0, chordKey: 'mmaj7', name: 'Tónica Menor Maj7 (Menor Melódica)' },
 };
 
 const BORROWED_DEGREE_SET = new Set([
@@ -1029,16 +1082,32 @@ const BORROWED_DEGREE_SET = new Set([
   'iv7',
   'ivm7',
   'IVm7',
+  'ivm6',
+  'IVm6',
   'IV7',
+  'IV7#11',
   'vm7',
   'Vm7',
   'v',
+  'V7b9',
+  'V7♭9',
   'II7',
   'IImaj7',
   'iim7b5',
   'IIm7b5',
   'viim7',
   'VIIm7',
+  'viidim7',
+  'VIIdim7',
+  'im7',
+  'Im7',
+  'immaj7',
+  'Im(maj7)',
+  'I7',
+  'vim7b5',
+  'VIm7b5',
+  '#ivm7b5',
+  '#IVm7b5',
 ]);
 
 export function isBorrowedDegreeLabel(degreeLabel: string): boolean {
@@ -1046,6 +1115,8 @@ export function isBorrowedDegreeLabel(degreeLabel: string): boolean {
   return (
     trimmed.startsWith('♭') ||
     trimmed.startsWith('b') ||
+    trimmed.startsWith('#') ||
+    trimmed.startsWith('♯') ||
     BORROWED_DEGREE_SET.has(trimmed)
   );
 }
@@ -1138,26 +1209,24 @@ export function resolveProgressionChords(
   return progression.steps.map((step) => {
     const chordRootIdx = (rootIdx + step.semitoneOffset) % 12;
     const isFlatDegree = step.roman.startsWith('♭') || step.roman.startsWith('b');
-    const spellingMode = /^(♭|b)II/i.test(step.roman)
-      ? 'phrygian'
-      : isFlatDegree
-      ? 'aeolian'
-      : 'ionian';
+    const isSharpDegree = step.roman.startsWith('#') || step.roman.startsWith('♯');
+    const spellingMode = /^#IV/i.test(step.roman)
+      ? 'lydian'
+      : /^(♭|b)V(maj7|$)/i.test(step.roman)
+        ? 'locrian'
+        : /^(♭|b)II($|maj7)/i.test(step.roman)
+          ? 'phrygian'
+          : isFlatDegree
+            ? 'aeolian'
+            : 'ionian';
     const chordRoot = getCleanNoteNameForTonality(
       chordRootIdx,
       cleanKeyRoot,
       spellingMode,
-      isFlatDegree ? 'b' : undefined
+      isFlatDegree ? 'b' : isSharpDegree ? '#' : undefined
     );
     const chordDef = CHORDS_CATALOG[step.chordKey];
-    const fullChordLabel = `${chordRoot}${step.chordKey === 'major'
-        ? ''
-        : step.chordKey === 'minor'
-          ? 'm'
-          : step.chordKey === 'dom7'
-            ? '7'
-            : step.chordKey
-      }`;
+    const fullChordLabel = `${chordRoot}${getChordSuffix(step.chordKey)}`;
     const resolvedScaleId = normalizeScaleId(step.scaleId ?? step.assignedImprovResourceId);
 
     return {

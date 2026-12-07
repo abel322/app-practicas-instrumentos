@@ -1,11 +1,19 @@
-import { ChordKey } from './fretboard';
+import { ChordKey, getChordSuffix } from './fretboard';
 import {
   resolveCleanKeyRoot,
   getCleanNoteNameForTonality,
   getPitchClass,
 } from '@/lib/music/diatonicSpelling';
 
-export type ParallelModeType = 'aeolian' | 'dorian' | 'lydian' | 'mixolydian' | 'phrygian';
+export type ParallelModeType =
+  | 'aeolian'
+  | 'dorian'
+  | 'lydian'
+  | 'mixolydian'
+  | 'phrygian'
+  | 'locrian'
+  | 'harmonic_minor'
+  | 'melodic_minor';
 
 export interface BorrowedChordDefinition {
   idSuffix: string;
@@ -38,6 +46,7 @@ export interface BorrowedChordInfo {
 
 export interface ModalInterchangeGroup {
   mode: ParallelModeType;
+  shortLabel: string;
   modeLabel: string;
   badge: string;
   description: string;
@@ -46,9 +55,16 @@ export interface ModalInterchangeGroup {
 
 const PARALLEL_MODE_DEFINITIONS: Record<
   ParallelModeType,
-  { label: string; badge: string; description: string; chordDefs: BorrowedChordDefinition[] }
+  {
+    shortLabel: string;
+    label: string;
+    badge: string;
+    description: string;
+    chordDefs: BorrowedChordDefinition[];
+  }
 > = {
   aeolian: {
+    shortLabel: 'Eólico',
     label: 'Eólico / Menor Paralelo',
     badge: '♭3, ♭6, ♭7',
     description: 'La fuente más rica de intercambio modal en música popular, cinematográfica y jazz.',
@@ -113,9 +129,22 @@ const PARALLEL_MODE_DEFINITIONS: Record<
         harmonicFunction: 'Tónica Menor Relativa Prestada',
         description: 'Color neo-soul y rock alternativo (Imaj7 → ♭IIImaj7 → IVmaj7).',
       },
+      {
+        idSuffix: 'im7',
+        parallelMode: 'aeolian',
+        degreeLabel: 'im7',
+        degreeDisplay: 'Im7',
+        semitoneOffset: 0,
+        chordKey: 'm7',
+        suggestedResourceId: 'aeolian',
+        suggestedScaleName: 'Modo Eólico',
+        harmonicFunction: 'Tónica Menor Paralela',
+        description: 'Cambio directo de centro modal mayor hacia la tónica menor paralela.',
+      },
     ],
   },
   dorian: {
+    shortLabel: 'Dórico',
     label: 'Dórico Paralelo',
     badge: '6ª Mayor Natural',
     description: 'Aporta acordes mayores y dominantes con sabor soul, funk y jazz.',
@@ -156,9 +185,22 @@ const PARALLEL_MODE_DEFINITIONS: Record<
         harmonicFunction: 'Séptimo Bemol Brillante',
         description: 'Color moderno y flotante hacia la tónica.',
       },
+      {
+        idSuffix: 'vim7b5',
+        parallelMode: 'dorian',
+        degreeLabel: 'vim7b5',
+        degreeDisplay: 'VIm7b5',
+        semitoneOffset: 9,
+        chordKey: 'm7b5',
+        suggestedResourceId: 'locrian_sharp2',
+        suggestedScaleName: 'Modo Locrio #2',
+        harmonicFunction: 'Acorde Característico Dórico',
+        description: 'Sexto grado semidisminuido con la 6ª mayor natural característica del Dórico.',
+      },
     ],
   },
   lydian: {
+    shortLabel: 'Lidio',
     label: 'Lidio Paralelo',
     badge: '#4 / #11 Aumentada',
     description: 'Expande la tonalidad con acordes mayores ultra-brillantes y dominantes secundarios.',
@@ -199,9 +241,22 @@ const PARALLEL_MODE_DEFINITIONS: Record<
         harmonicFunction: 'Sensible Menor Suave',
         description: 'Reemplaza el viim7b5 por un acorde menor estable.',
       },
+      {
+        idSuffix: 'sharpIVm7b5',
+        parallelMode: 'lydian',
+        degreeLabel: '#ivm7b5',
+        degreeDisplay: '#IVm7b5',
+        semitoneOffset: 6,
+        chordKey: 'm7b5',
+        suggestedResourceId: 'locrian',
+        suggestedScaleName: 'Modo Locrio (#4)',
+        harmonicFunction: 'Acorde Característico Lidio (#11)',
+        description: 'Semidisminuido construido sobre la 4ª aumentada del modo Lidio.',
+      },
     ],
   },
   mixolydian: {
+    shortLabel: 'Mixolidio',
     label: 'Mixolidio Paralelo',
     badge: '♭7 Dominante',
     description: 'Armonía de rock melódico y pop contemporáneo.',
@@ -230,12 +285,25 @@ const PARALLEL_MODE_DEFINITIONS: Record<
         harmonicFunction: 'Cadencia Modal Suave',
         description: 'Resolución sin tensión hacia Imaj7.',
       },
+      {
+        idSuffix: 'I7',
+        parallelMode: 'mixolydian',
+        degreeLabel: 'I7',
+        degreeDisplay: 'I7',
+        semitoneOffset: 0,
+        chordKey: 'dom7',
+        suggestedResourceId: 'mixolydian',
+        suggestedScaleName: 'Modo Mixolidio',
+        harmonicFunction: 'Tónica Dominante (V/IV)',
+        description: 'Tónica con 7ª menor para color blues/rock o preparación hacia IV.',
+      },
     ],
   },
   phrygian: {
+    shortLabel: 'Frigio',
     label: 'Frigio Paralelo',
     badge: '♭2 Menor',
-    description: 'El sonido dramático del acorde Napolitano (♭IImaj7).',
+    description: 'El sonido dramático del acorde Napolitano (♭IImaj7) y cadencias españolas.',
     chordDefs: [
       {
         idSuffix: 'bIImaj7',
@@ -248,6 +316,138 @@ const PARALLEL_MODE_DEFINITIONS: Record<
         suggestedScaleName: 'Modo Lidio (Napolitano)',
         harmonicFunction: 'Acorde Napolitano (♭IImaj7)',
         description: 'Resolución dramática hacia Imaj7 o hacia V7.',
+      },
+      {
+        idSuffix: 'bVIIm7_phrygian',
+        parallelMode: 'phrygian',
+        degreeLabel: '♭VIIm7',
+        degreeDisplay: '♭VIIm7',
+        semitoneOffset: 10,
+        chordKey: 'm7',
+        suggestedResourceId: 'dorian',
+        suggestedScaleName: 'Modo Dórico (♭VII)',
+        harmonicFunction: 'Subtónica Menor Frigia',
+        description: 'Séptimo grado menor 7 característico de cadencias frigias oscuras.',
+      },
+      {
+        idSuffix: 'bIIIm7_phrygian',
+        parallelMode: 'phrygian',
+        degreeLabel: '♭IIIm7',
+        degreeDisplay: '♭IIIm7',
+        semitoneOffset: 3,
+        chordKey: 'm7',
+        suggestedResourceId: 'dorian',
+        suggestedScaleName: 'Modo Dórico (♭III)',
+        harmonicFunction: 'Mediante Menor Frigia',
+        description: 'Color menor exótico sobre la 3ª bemol del modo Frigio.',
+      },
+    ],
+  },
+  locrian: {
+    shortLabel: 'Locrio',
+    label: 'Locrio Paralelo',
+    badge: '♭2, ♭5',
+    description: 'Sonoridad cinematográfica, tritonal y moderna de jazz contemporáneo.',
+    chordDefs: [
+      {
+        idSuffix: 'bVmaj7',
+        parallelMode: 'locrian',
+        degreeLabel: '♭Vmaj7',
+        degreeDisplay: '♭Vmaj7',
+        semitoneOffset: 6,
+        chordKey: 'maj7',
+        suggestedResourceId: 'lydian',
+        suggestedScaleName: 'Modo Lidio (♭V)',
+        harmonicFunction: 'Tritono Mayor Cinematográfico',
+        description: 'Color de película y jazz moderno a distancia de tritono de la tónica.',
+      },
+      {
+        idSuffix: 'bVIm7',
+        parallelMode: 'locrian',
+        degreeLabel: '♭VIm7',
+        degreeDisplay: '♭VIm7',
+        semitoneOffset: 8,
+        chordKey: 'm7',
+        suggestedResourceId: 'dorian',
+        suggestedScaleName: 'Modo Dórico (♭VI)',
+        harmonicFunction: 'Submediante Menor Locria',
+        description: 'Acorde menor 7 sobre ♭VI con contraste armónico profundo.',
+      },
+    ],
+  },
+  harmonic_minor: {
+    shortLabel: 'Armónica',
+    label: 'Menor Armónica Paralela',
+    badge: '♭3, ♭6, 7',
+    description: 'Tensión clásica, neoclásica y cadencial con 7ª mayor sobre modo menor.',
+    chordDefs: [
+      {
+        idSuffix: 'ivm6',
+        parallelMode: 'harmonic_minor',
+        degreeLabel: 'ivm6',
+        degreeDisplay: 'IVm6',
+        semitoneOffset: 5,
+        chordKey: 'm6',
+        suggestedResourceId: 'dorian',
+        suggestedScaleName: 'Modo Dórico (o Menor Melódica)',
+        harmonicFunction: 'Subdominante Menor 6',
+        description: 'Clásico acorde plagal menor con 6ª mayor de gran calidez nostálgica.',
+      },
+      {
+        idSuffix: 'viidim7',
+        parallelMode: 'harmonic_minor',
+        degreeLabel: 'viidim7',
+        degreeDisplay: 'VIIdim7',
+        semitoneOffset: 11,
+        chordKey: 'dim7',
+        suggestedResourceId: 'whole_half_diminished',
+        suggestedScaleName: 'Disminuida Tono-Semitono',
+        harmonicFunction: 'Sensible Disminuida 7',
+        description: 'Acorde de paso simétrico con máxima atracción hacia I o i.',
+      },
+      {
+        idSuffix: 'V7b9',
+        parallelMode: 'harmonic_minor',
+        degreeLabel: 'V7b9',
+        degreeDisplay: 'V7♭9',
+        semitoneOffset: 7,
+        chordKey: 'dom7b9',
+        suggestedResourceId: 'phrygian_dominant',
+        suggestedScaleName: 'Frigio Dominante (♭9 ♭13)',
+        harmonicFunction: 'Dominante Menor Armónico',
+        description: 'Tensión dramática con 9ª menor para resolver con fuerza a la tónica.',
+      },
+    ],
+  },
+  melodic_minor: {
+    shortLabel: 'Melódica',
+    label: 'Menor Melódica Paralela',
+    badge: '♭3, 6, 7',
+    description: 'Armonía jazz moderna y sofisticada con color Lidio Dominante y m(maj7).',
+    chordDefs: [
+      {
+        idSuffix: 'IV7sharp11',
+        parallelMode: 'melodic_minor',
+        degreeLabel: 'IV7#11',
+        degreeDisplay: 'IV7#11',
+        semitoneOffset: 5,
+        chordKey: 'dom7sharp11',
+        suggestedResourceId: 'lydian_dominant',
+        suggestedScaleName: 'Lidio Dominante (#11)',
+        harmonicFunction: 'Lidio Dominante (IV7#11)',
+        description: 'Dominante acústico moderno sin notas a evitar, muy usado en jazz fusion.',
+      },
+      {
+        idSuffix: 'immaj7',
+        parallelMode: 'melodic_minor',
+        degreeLabel: 'immaj7',
+        degreeDisplay: 'Im(maj7)',
+        semitoneOffset: 0,
+        chordKey: 'mmaj7',
+        suggestedResourceId: 'melodic_minor',
+        suggestedScaleName: 'Menor Melódica',
+        harmonicFunction: 'Tónica Menor Maj7',
+        description: 'Acorde noir cinematográfico de tónica menor con 7ª mayor.',
       },
     ],
   },
@@ -266,23 +466,15 @@ export function getModalInterchangeChords(tonalityRoot: string): ModalInterchang
     const chords: BorrowedChordInfo[] = modeDef.chordDefs.map((def) => {
       const chordRootIdx = (rootIdx + def.semitoneOffset) % 12;
       const isFlatBorrowed = def.degreeLabel.startsWith('♭') || def.degreeLabel.startsWith('b');
+      const isSharpBorrowed = def.degreeLabel.startsWith('#') || def.degreeLabel.startsWith('♯');
       const chordRoot = getCleanNoteNameForTonality(
         chordRootIdx,
         cleanKeyRoot,
         def.parallelMode,
-        isFlatBorrowed ? 'b' : undefined
+        isFlatBorrowed ? 'b' : isSharpBorrowed ? '#' : undefined
       );
 
-      const suffix =
-        def.chordKey === 'major'
-          ? ''
-          : def.chordKey === 'minor'
-          ? 'm'
-          : def.chordKey === 'dom7'
-          ? '7'
-          : def.chordKey;
-
-      const chordName = `${chordRoot}${suffix}`;
+      const chordName = `${chordRoot}${getChordSuffix(def.chordKey)}`;
 
       return {
         id: `${modeKey}_${def.idSuffix}`,
@@ -303,6 +495,7 @@ export function getModalInterchangeChords(tonalityRoot: string): ModalInterchang
 
     return {
       mode: modeKey,
+      shortLabel: modeDef.shortLabel,
       modeLabel: modeDef.label,
       badge: modeDef.badge,
       description: modeDef.description,

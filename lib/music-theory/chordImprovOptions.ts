@@ -474,6 +474,23 @@ export const CHORD_IMPROV_RESOURCES: Record<'minor' | 'dominant' | 'major' | 'di
       description: 'Sonido semidisminuido más dulce y moderno con 9ª mayor natural (sin choque de ♭2).',
     },
     {
+      id: 'whole_half_diminished',
+      name: 'Disminuida Tono-Semitono (dim7)',
+      type: 'scale',
+      tag: 'Acorde VIIdim7',
+      intervals: [
+        { label: 'R', semitones: 0 },
+        { label: '2', semitones: 2 },
+        { label: 'b3', semitones: 3 },
+        { label: '4', semitones: 5 },
+        { label: 'b5', semitones: 6 },
+        { label: 'b6', semitones: 8 },
+        { label: '6', semitones: 9 },
+        { label: '7', semitones: 11 },
+      ],
+      description: 'Escala simétrica octatónica (Tono-Semitono) sobre acordes disminuidos 7 (VIIdim7).',
+    },
+    {
       id: 'm7b5_arpeggio',
       name: 'Arpegio Semidisminuido (m7♭5)',
       type: 'arpeggio',
@@ -485,6 +502,19 @@ export const CHORD_IMPROV_RESOURCES: Record<'minor' | 'dominant' | 'major' | 'di
         { label: 'b7', semitones: 10 },
       ],
       description: 'Esqueleto exacto del acorde semidisminuido (R, ♭3, ♭5, ♭7).',
+    },
+    {
+      id: 'dim7_arpeggio',
+      name: 'Arpegio Disminuido 7',
+      type: 'arpeggio',
+      tag: '1 - ♭3 - ♭5 - 6',
+      intervals: [
+        { label: 'R', semitones: 0 },
+        { label: 'b3', semitones: 3 },
+        { label: 'b5', semitones: 6 },
+        { label: 'bb7', semitones: 9 },
+      ],
+      description: 'Arpegio simétrico del acorde dim7 (R, ♭3, ♭5, ♭♭7).',
     },
   ],
 };
@@ -532,7 +562,9 @@ export const IMPROV_SHORT_LABELS: Record<string, string> = {
   maj7_arpeggio: 'Arp. Maj7',
   locrian: 'Locrio',
   locrian_sharp2: 'Locrio #2',
+  whole_half_diminished: 'Dism. 1-½',
   m7b5_arpeggio: 'Arp. m7♭5',
+  dim7_arpeggio: 'Arp. dim7',
 };
 
 export function getImprovResourceShortLabel(resourceId?: string | null): string | null {
@@ -557,9 +589,14 @@ export function getImprovOptionsForChord(degreeOrChord: string): ImprovResourceO
     clean.includes('°') ||
     clean.includes('m7b5') ||
     clean.includes('b5') ||
-    clean.startsWith('vii')
+    (clean.startsWith('vii') && !clean.includes('m7'))
   ) {
     return CHORD_IMPROV_RESOURCES.diminished;
+  }
+
+  // Menor Maj7 (ej. Im(maj7), Gm(maj7))
+  if (clean.includes('mmaj') || clean.includes('m(maj') || clean.includes('minmaj')) {
+    return CHORD_IMPROV_RESOURCES.minor;
   }
 
   // Grados prestados menores (ej. iv, iv7, v, vm7)
