@@ -39,7 +39,7 @@ import {
   buildPianoScaleNotes,
   buildPianoProgressionNotes,
 } from '@/lib/music-theory/pianoHarmony';
-import { getPianoAudioEngine } from '@/lib/audio/pianoAudioEngine';
+import { pianoPreviewSynth } from '@/lib/audio/pianoPreviewSynth';
 import { useWebMidi } from '@/lib/midi/useWebMidi';
 import { getImprovisationGuide } from '@/lib/music-theory/progressionImprovisationCatalog';
 import { findImprovResourceById, normalizeScaleId } from '@/lib/music-theory/chordImprovOptions';
@@ -133,10 +133,32 @@ export default function PianoHarmonyPage() {
     timer: ReturnType<typeof setTimeout> | null;
   } | null>(null);
 
-  // Web MIDI en tiempo real
-  const { midiState, activeNotes: midiPressedNotes } = useWebMidi((midi, velocity) => {
-    getPianoAudioEngine().triggerNote(midi, undefined, 1.6, Math.max(0.25, velocity / 127));
-  });
+  // Precargar muestras reales de piano y desbloquear audio en primer toque (iOS / Android)
+  useEffect(() => {
+    pianoPreviewSynth.preloadSamples();
+    const handleFirstUnlock = () => {
+      pianoPreviewSynth.unlockAudio();
+      window.removeEventListener('pointerdown', handleFirstUnlock);
+      window.removeEventListener('keydown', handleFirstUnlock);
+    };
+    window.addEventListener('pointerdown', handleFirstUnlock, { passive: true });
+    window.addEventListener('keydown', handleFirstUnlock, { passive: true });
+    return () => {
+      window.removeEventListener('pointerdown', handleFirstUnlock);
+      window.removeEventListener('keydown', handleFirstUnlock);
+    };
+  }, []);
+
+  // Web MIDI en tiempo real conectado al sampler acústico
+  const { midiState, activeNotes: midiPressedNotes } = useWebMidi(
+    (midi, velocity) => {
+      pianoPreviewSynth.unlockAudio();
+      pianoPreviewSynth.playNote(midi, 2.0, Math.max(35, velocity));
+    },
+    (midi) => {
+      pianoPreviewSynth.noteOff(midi);
+    }
+  );
 
   const cleanRootNote = useMemo(
     () =>
@@ -305,6 +327,7 @@ export default function PianoHarmonyPage() {
   const stopScalePlayback = useCallback(() => {
     scalePlaybackTimersRef.current.forEach((t) => clearTimeout(t));
     scalePlaybackTimersRef.current = [];
+    pianoPreviewSynth.releaseAll();
     setIsPlayingScale(false);
     setPlayingScaleMidi(null);
   }, []);
@@ -356,6 +379,7 @@ export default function PianoHarmonyPage() {
       window.removeEventListener('beforeunload', onBeforeUnload);
       flushPendingDbSave();
       stopScalePlayback();
+      pianoPreviewSynth.releaseAll();
       if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
     };
   }, [flushPendingDbSave, stopScalePlayback]);
@@ -913,24 +937,24 @@ export default function PianoHarmonyPage() {
     });
   }, [editContextKey]);
 
-  // Reproducción de Audio en Piano (Acorde, Arpegio, Escala)
-  const playMidisAsChord = useCallback((midis: number[]) => {
+  // Reproducción de Audio Acústico Real en Piano (Acorde con strum humano, Arpegio, Escala)
+  const playMidisAsChord = useCallback((midis: number[], durationSec: number = 2.2) => {
     if (midis.length === 0) return;
-    getPianoAudioEngine().triggerChord(midis, undefined, 1.8, 92);
+    pianoPreviewSynth.unlockAudio();
+    pianoPreviewSynth.releaseAll();
+    pianoPreviewSynth.playChord(midis, durationSec, 88, undefined, 20, true);
   }, []);
 
   const playMidisAsArpeggio = useCallback((midis: number[]) => {
     if (midis.length === 0) return;
-    const engine = getPianoAudioEngine();
-    engine.resume();
-    const start = engine.getCurrentTime();
-    midis.forEach((m, idx) => {
-      engine.triggerNote(m, start + idx * 0.14, 1.6, 0.85);
-    });
+    pianoPreviewSynth.unlockAudio();
+    pianoPreviewSynth.releaseAll();
+    pianoPreviewSynth.playArpeggio(midis, 0.14, 88, 1.6);
   }, []);
 
   const handlePlayScaleAscDesc = useCallback(() => {
     stopScalePlayback();
+    pianoPreviewSynth.unlockAudio();
     const asc = scaleTabResult.orderedPlayMidis;
     if (asc.length === 0) return;
     const sequence = [...asc, ...asc.slice(0, -1).reverse()];
@@ -941,7 +965,7 @@ export default function PianoHarmonyPage() {
 
     sequence.forEach((midi, idx) => {
       const t = setTimeout(() => {
-        getPianoAudioEngine().triggerNote(midi, undefined, 0.55, 0.85);
+        pianoPreviewSynth.playNote(midi, 0.48, 86, undefined, true);
         setPlayingScaleMidi(midi);
       }, idx * stepMs);
       timers.push(t);
@@ -956,7 +980,7 @@ export default function PianoHarmonyPage() {
     scalePlaybackTimersRef.current = timers;
   }, [scaleTabResult.orderedPlayMidis, stopScalePlayback]);
 
-  // Secuenciador ▶ PLAY de Progresiones con audio polifónico de piano
+  // Secuenciador ▶ PLAY de Progresiones con audio acústico real de piano
   const playProgressionStepChord = useCallback(
     (prog: ProgressionDef, stepIdx: number) => {
       const resolved = resolveProgressionChords(prog, cleanRootNote);
@@ -971,9 +995,13 @@ export default function PianoHarmonyPage() {
         includeLeftHand: override?.includeLeftHand ?? true,
         octaveRange,
       });
-      playMidisAsChord(chordBuilt.notes.map((n) => n.midi));
+      const barDurationSec = (60 / bpm) * 4;
+      playMidisAsChord(
+        chordBuilt.notes.map((n) => n.midi),
+        Math.max(0.8, barDurationSec * 0.92)
+      );
     },
-    [cleanRootNote, stepConfigsMap, octaveRange, playMidisAsChord]
+    [cleanRootNote, stepConfigsMap, octaveRange, bpm, playMidisAsChord]
   );
 
   const advanceProgressionStep = useCallback(() => {
@@ -1273,6 +1301,7 @@ export default function PianoHarmonyPage() {
           studyMode={studyMode}
           onStudyModeChange={(mode) => {
             setProgressionPlaying(false);
+            pianoPreviewSynth.releaseAll();
             setStudyMode(mode);
           }}
           rootNote={cleanRootNote}
@@ -1296,6 +1325,7 @@ export default function PianoHarmonyPage() {
             setProgressionPlaying((prev) => {
               const next = !prev;
               if (next) playProgressionStepChord(activeProgression, safeCurrentStepIndex);
+              else pianoPreviewSynth.releaseAll();
               return next;
             });
           }}

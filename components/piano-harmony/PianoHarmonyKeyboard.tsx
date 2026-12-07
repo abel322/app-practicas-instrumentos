@@ -8,7 +8,7 @@ import {
   PianoOctaveRange,
   PIANO_RANGE_BOUNDS,
 } from '@/lib/music-theory/pianoHarmony';
-import { getPianoAudioEngine } from '@/lib/audio/pianoAudioEngine';
+import { pianoPreviewSynth } from '@/lib/audio/pianoPreviewSynth';
 
 export interface PianoHarmonyKeyboardProps {
   notes: PianoKeyHighlight[];
@@ -181,7 +181,8 @@ export const PianoHarmonyKeyboard: React.FC<PianoHarmonyKeyboardProps> = ({
   }, [activeMidiSignature, octaveRange, scrollTriggerKey, centerActiveKeys]);
 
   const handleKeyPress = (midi: number) => {
-    getPianoAudioEngine().triggerNote(midi, undefined, 1.5, 0.85);
+    pianoPreviewSynth.unlockAudio();
+    pianoPreviewSynth.playNote(midi, 1.8, 92, undefined, true);
     if (isEditMode) {
       onEditKeyToggle(midi);
     }
