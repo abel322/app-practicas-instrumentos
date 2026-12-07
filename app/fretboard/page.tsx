@@ -53,7 +53,6 @@ import {
   ChordTensionVariation,
   getVariationsForDegree,
   applyChordTensionVariation,
-  isStandardVariation,
 } from '@/lib/music-theory/chordVariationsCatalog';
 import {
   resolveCleanKeyRoot,
@@ -136,7 +135,16 @@ export default function FretboardPage() {
   // Estado General
   const [studyMode, setStudyMode] = useState<StudyMode>('chords');
   const [instrument, setInstrument] = useState<InstrumentType>('guitar_6');
-  const [rootNote, setRootNote] = useState<string>('C');
+  const [keysByTab, setKeysByTab] = useState<{
+    chords: string;
+    scales: string;
+    progressions: string;
+  }>({
+    chords: 'C',
+    scales: 'C',
+    progressions: 'G',
+  });
+  const rootNote = keysByTab[studyMode];
   const [displayMode, setDisplayMode] = useState<NoteDisplayMode>('notes');
   const [fretboardViewMode, setFretboardViewMode] = useState<'scroll' | 'fit'>('scroll');
 
@@ -145,13 +153,7 @@ export default function FretboardPage() {
   const [activeCagedBoxId, setActiveCagedBoxId] = useState<number>(1);
   const [activeChordDegreeIndex, setActiveChordDegreeIndex] = useState<number>(0);
   const [activeExtensionFamily, setActiveExtensionFamily] = useState<ChordExtensionFamily>('triad');
-  const [activeVariationId, setActiveVariationId] = useState<string>('dom_std');
-
-  // Normalización Diatónica Limpia según Círculo de Quintas (Cero ## / bb)
-  const cleanRootNote = useMemo(() => resolveCleanKeyRoot(rootNote, tonalityMode), [rootNote, tonalityMode]);
-  const handleRootNoteChange = useCallback((newRoot: string) => {
-    setRootNote(resolveCleanKeyRoot(newRoot, tonalityMode));
-  }, [tonalityMode]);
+  const [activeVariationId, setActiveVariationId] = useState<string | null>(null);
 
   // Estado Modo Editor Visual y Persistencia de Acordes en PostgreSQL
   const [isChordEditorActive, setIsChordEditorActive] = useState<boolean>(false);
@@ -168,6 +170,36 @@ export default function FretboardPage() {
   const [activePatternId, setActivePatternId] = useState<number>(1);
   const [scaleViewMode, setScaleViewMode] = useState<'single_box' | 'full_neck_map'>('single_box');
   const [threeToTwoLayout, setThreeToTwoLayout] = useState<ThreeToTwoLayoutMode>('vertical');
+
+  // Normalización Diatónica Limpia según Círculo de Quintas (independiente por pestaña)
+  const cleanRootNote = useMemo(
+    () =>
+      resolveCleanKeyRoot(
+        rootNote,
+        studyMode === 'chords'
+          ? tonalityMode
+          : studyMode === 'scales'
+          ? scaleKey
+          : 'major'
+      ),
+    [rootNote, studyMode, tonalityMode, scaleKey]
+  );
+  const handleRootNoteChange = useCallback(
+    (newRoot: string) => {
+      const spellingContext =
+        studyMode === 'chords'
+          ? tonalityMode
+          : studyMode === 'scales'
+          ? scaleKey
+          : 'major';
+      const cleaned = resolveCleanKeyRoot(newRoot, spellingContext);
+      setKeysByTab((prev) => ({
+        ...prev,
+        [studyMode]: cleaned,
+      }));
+    },
+    [studyMode, tonalityMode, scaleKey]
+  );
 
   // Estado de Persistencia en Base de Datos PostgreSQL
   const [customDbPattern, setCustomDbPattern] = useState<{
@@ -228,8 +260,30 @@ export default function FretboardPage() {
           if (s.instrument === 'guitar_6' || s.instrument === 'bass_4' || s.instrument === 'bass_5') {
             setInstrument(s.instrument);
           }
-          if (typeof s.selectedKey === 'string' && s.selectedKey.trim()) {
-            setRootNote(s.selectedKey);
+          if (s.keysByTab && typeof s.keysByTab === 'object') {
+            setKeysByTab((prev) => ({
+              chords:
+                typeof s.keysByTab.chords === 'string' && s.keysByTab.chords.trim()
+                  ? s.keysByTab.chords
+                  : prev.chords,
+              scales:
+                typeof s.keysByTab.scales === 'string' && s.keysByTab.scales.trim()
+                  ? s.keysByTab.scales
+                  : prev.scales,
+              progressions:
+                typeof s.keysByTab.progressions === 'string' && s.keysByTab.progressions.trim()
+                  ? s.keysByTab.progressions
+                  : prev.progressions,
+            }));
+          } else if (typeof s.selectedKey === 'string' && s.selectedKey.trim()) {
+            const targetTab =
+              s.activeTab === 'chords' || s.activeTab === 'scales' || s.activeTab === 'progressions'
+                ? s.activeTab
+                : 'chords';
+            setKeysByTab((prev) => ({
+              ...prev,
+              [targetTab]: s.selectedKey,
+            }));
           }
           if (typeof s.selectedProgressionId === 'string' && s.selectedProgressionId.trim()) {
             pendingSavedProgIdRef.current = s.selectedProgressionId;
@@ -275,6 +329,7 @@ export default function FretboardPage() {
         JSON.stringify({
           activeTab: studyMode,
           instrument,
+          keysByTab,
           selectedKey: rootNote,
           selectedProgressionId,
           selectedChordIndex: currentProgressionStepIndex,
@@ -292,6 +347,7 @@ export default function FretboardPage() {
   }, [
     studyMode,
     instrument,
+    keysByTab,
     rootNote,
     selectedProgressionId,
     currentProgressionStepIndex,
@@ -1083,15 +1139,16 @@ export default function FretboardPage() {
     return getVariationsForDegree(activeChordDegreeIndex, cleanRootNote, tonalityMode);
   }, [activeChordDegreeIndex, cleanRootNote, tonalityMode]);
 
-  // Sincronizar activeVariationId cuando cambia el grado o modo
+  // Resetear activeVariationId a null únicamente si la variación seleccionada deja de pertenecer al grado o modo actual
   useEffect(() => {
-    if (!degreeVariations.some((v) => v.id === activeVariationId)) {
-      setActiveVariationId(degreeVariations[0]?.id || 'std');
+    if (activeVariationId !== null && !degreeVariations.some((v) => v.id === activeVariationId)) {
+      setActiveVariationId(null);
     }
   }, [degreeVariations, activeVariationId]);
 
   const activeVariation = useMemo(() => {
-    return degreeVariations.find((v) => v.id === activeVariationId) || degreeVariations[0];
+    if (!activeVariationId) return null;
+    return degreeVariations.find((v) => v.id === activeVariationId) || null;
   }, [degreeVariations, activeVariationId]);
 
   // Helper para derivar el tipo de acorde armónico para persistencia (ej: "major", "m", "m7", "maj7", "7")
@@ -1111,10 +1168,7 @@ export default function FretboardPage() {
 
   // Clave de extensión efectiva para variaciones
   const effectiveChordExtensionKey = useMemo(() => {
-    const baseKey =
-      !activeVariation || isStandardVariation(activeVariation.id)
-        ? activeExtensionFamily
-        : activeVariation.id;
+    const baseKey = !activeVariation ? activeExtensionFamily : activeVariation.id;
     return tonalityMode === 'ionian' ? baseKey : `${tonalityMode}_${baseKey}`;
   }, [activeVariation, activeExtensionFamily, tonalityMode]);
 
@@ -2902,6 +2956,7 @@ export default function FretboardPage() {
           tonalityMode={tonalityMode}
           onTonalityModeChange={(mode) => {
             setTonalityMode(mode);
+            setActiveVariationId(null);
             setCustomChordNotes(null);
           }}
           scaleKey={scaleKey}
@@ -3015,6 +3070,7 @@ export default function FretboardPage() {
             tonalityMode={tonalityMode}
             onTonalityModeChange={(mode) => {
               setTonalityMode(mode);
+              setActiveVariationId(null);
               setCustomChordNotes(null);
             }}
             activeCagedBoxId={activeCagedBoxId}
@@ -3022,11 +3078,13 @@ export default function FretboardPage() {
             activeChordDegreeIndex={activeChordDegreeIndex}
             onSelectChordDegreeIndex={(degIdx) => {
               setActiveChordDegreeIndex(degIdx);
+              setActiveVariationId(null);
               setCustomChordNotes(null);
             }}
             activeExtensionFamily={activeExtensionFamily}
             onSelectExtensionFamily={(fam) => {
               setActiveExtensionFamily(fam);
+              setActiveVariationId(null);
               setCustomChordNotes(null);
             }}
             onPlayStrum={handlePlayCagedStrum}
@@ -3042,7 +3100,7 @@ export default function FretboardPage() {
             isCustom={isCustomChordFromDb}
             activeVariationId={activeVariationId}
             onSelectVariation={(v) => {
-              setActiveVariationId(v.id);
+              setActiveVariationId((prev) => (prev === v.id ? null : v.id));
               setCustomChordNotes(null);
             }}
             activeChordOverride={activeCagedChord}

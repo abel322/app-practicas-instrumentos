@@ -45,7 +45,7 @@ interface CagedHarmonicChordsViewProps {
   isSaving?: boolean;
   isCustom?: boolean;
   // Variaciones Contextuales de Tensiones
-  activeVariationId?: string;
+  activeVariationId?: string | null;
   onSelectVariation?: (variation: ChordTensionVariation) => void;
   activeChordOverride?: CagedChordVoicing;
 }
@@ -99,7 +99,7 @@ export const CagedHarmonicChordsView: React.FC<CagedHarmonicChordsViewProps> = (
 
   const baseActiveChord = diatonicChords[activeChordDegreeIndex] || diatonicChords[0];
   const variations = getVariationsForDegree(activeChordDegreeIndex, cleanKeyRoot, tonalityMode);
-  const currentVariationId = activeVariationId || (variations[0]?.id ?? '');
+  const currentVariationId = activeVariationId ?? null;
 
   const [isFamiliesOpen, setIsFamiliesOpen] = useState<boolean>(false);
   const currentFamily =

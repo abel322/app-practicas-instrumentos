@@ -6,7 +6,7 @@ import { Sliders } from 'lucide-react';
 
 interface ChordVariationChipsProps {
   variations: ChordTensionVariation[];
-  activeVariationId: string;
+  activeVariationId: string | null;
   onSelectVariation: (variation: ChordTensionVariation) => void;
   chordBaseLabel: string;
 }
@@ -28,7 +28,7 @@ export function ChordVariationChips({
 
       <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5">
         {variations.map((v) => {
-          const isSelected = activeVariationId === v.id;
+          const isSelected = activeVariationId !== null && activeVariationId === v.id;
           const isAltered = v.category === 'altered';
           const isSlash = v.category === 'slash';
           const isSixth = v.category === 'sixth';
@@ -38,7 +38,8 @@ export function ChordVariationChips({
               key={v.id}
               type="button"
               onClick={() => onSelectVariation(v)}
-              className={`shrink-0 px-2.5 py-1 rounded-xl font-mono text-xs font-bold border transition-all ${
+              aria-pressed={isSelected}
+              className={`shrink-0 px-2.5 py-1 rounded-xl font-mono text-xs font-bold border transition-all cursor-pointer ${
                 isSelected
                   ? 'bg-amber-400 text-slate-950 border-amber-300 ring-2 ring-amber-300/40 shadow-sm font-black'
                   : isAltered

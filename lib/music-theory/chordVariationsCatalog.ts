@@ -3,6 +3,7 @@ import {
   CagedChordVoicing,
   TONALITY_DEGREES_CATALOG,
   TonalityMode,
+  getCagedDiatonicChords,
 } from './cagedHarmonics';
 import {
   resolveCleanKeyRoot,
@@ -859,10 +860,6 @@ export function applyChordTensionVariation(
   cagedBoxId: number,
   instrumentType: InstrumentType = 'guitar_6'
 ): CagedChordVoicing {
-  if (isStandardVariation(variation.id)) {
-    return baseChord;
-  }
-
   const activeMode: TonalityMode = baseChord.tonalityMode || 'ionian';
   const cleanKeyRoot = resolveCleanKeyRoot(keyRoot, activeMode);
   const safeRootIndex = getPitchClass(cleanKeyRoot);
@@ -871,6 +868,21 @@ export function applyChordTensionVariation(
   const modeCatalog = TONALITY_DEGREES_CATALOG[activeMode] || TONALITY_DEGREES_CATALOG.ionian;
   const foundDegIdx = modeCatalog.findIndex((d) => d.roman === baseChord.degreeRoman);
   const degIdx = foundDegIdx >= 0 ? foundDegIdx : 0;
+
+  if (isStandardVariation(variation.id)) {
+    const seventhChords = getCagedDiatonicChords(
+      cleanKeyRoot,
+      cagedBoxId,
+      instrumentType,
+      'seventh',
+      activeMode
+    );
+    const seventhChord = seventhChords[degIdx] || baseChord;
+    return {
+      ...seventhChord,
+      fullName: `${seventhChord.degreeRoman} - ${seventhChord.chordName} (${variation.fullName})`,
+    };
+  }
 
   // 1. Verificar si existe en el catálogo maestro para guitarra (en modo mayor)
   let rawNotes: RawNote[] | null = null;
@@ -881,10 +893,23 @@ export function applyChordTensionVariation(
     }
   }
 
-  // 2. Si no hay catálogo específico, aplicar transformación algorítmica sobre baseChord.notes
+  // 2. Si no hay catálogo específico, aplicar transformación algorítmica sobre baseChord.notes (o séptima si venía en tríada)
   if (!rawNotes) {
-    // Tomamos las notas del acorde base des-transpuestas (en C)
-    const baseUntransposed = baseChord.notes.map((n) => {
+    const hasSeventhNote = baseChord.notes.some(
+      (n) => n.intervalLabel === '7' || n.intervalLabel === 'b7' || n.intervalLabel === 'bb7'
+    );
+    const sourceChord = !hasSeventhNote
+      ? getCagedDiatonicChords(
+          cleanKeyRoot,
+          cagedBoxId,
+          instrumentType,
+          'seventh',
+          activeMode
+        )[degIdx] || baseChord
+      : baseChord;
+
+    // Tomamos las notas del acorde fuente des-transpuestas (en C)
+    const baseUntransposed = sourceChord.notes.map((n) => {
       let uFret = n.fret - transposeOffset;
       if (uFret < 0) uFret += 12;
       if (uFret > 24) uFret -= 12;
