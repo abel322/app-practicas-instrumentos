@@ -190,7 +190,7 @@ export function ProgressionImprovPanel({
               }`}
               title={
                 isPentatonicScale
-                  ? 'Pentatónicas usan 5 Cajas (2 notas/cuerda) o Mástil'
+                  ? 'Pentatónicas y Blues usan 5 Cajas o Mástil Completo'
                   : 'Patrones 3 Notas por Cuerda (3NPS)'
               }
             >
@@ -209,7 +209,7 @@ export function ProgressionImprovPanel({
               }`}
               title={
                 isPentatonicScale
-                  ? 'Pentatónicas usan 5 Cajas (2 notas/cuerda) o Mástil'
+                  ? 'Pentatónicas y Blues usan 5 Cajas o Mástil Completo'
                   : 'Patrones ergonómicos 3 a 2'
               }
             >

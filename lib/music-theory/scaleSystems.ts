@@ -778,22 +778,27 @@ export function calculateFullNeckScaleNotes(
 }
 
 /**
- * Genera exactamente 2 notas por cuerda para una de las 5 Cajas Pentatónicas (1..5),
- * garantizando que aparezcan todos los intervalos de la pentatónica sin saltos ni huecos.
+ * Genera las 5 Cajas Pentatónicas (2 notas por cuerda base) y, opcionalmente,
+ * inserta la Blue Note dentro de la misma caja para escalas Blues de 6 notas.
  */
 export function getPentatonicBoxNotesByString(
   strings: { note: string; midi: number }[],
   rootPitchClass: number,
   semitones: number[],
   boxId: number,
-  totalFrets: number
+  totalFrets: number,
+  blueNoteSemitone?: number
 ): {
   notesByString: Map<number, number[]>;
   minFret: number;
   maxFret: number;
   baseFret: number;
 } {
-  const safeSemitones = semitones.length > 0 ? semitones : [0, 3, 5, 7, 10];
+  const baseSemitones =
+    blueNoteSemitone !== undefined
+      ? semitones.filter((s) => s !== blueNoteSemitone)
+      : semitones;
+  const safeSemitones = baseSemitones.length > 0 ? baseSemitones : [0, 3, 5, 7, 10];
   const allScaleMidis: number[] = [];
 
   for (let m = 12; m <= 108; m++) {
@@ -862,39 +867,46 @@ export function getPentatonicBoxNotesByString(
   };
 
   const primary = computeForStartIndex(startIdx);
-  if (primary.valid) {
-    return {
-      notesByString: primary.notesByString,
-      minFret: primary.minFret,
-      maxFret: primary.maxFret,
-      baseFret: primary.baseFret,
-    };
+  let chosen = primary;
+  if (!primary.valid) {
+    const shiftedUp = computeForStartIndex(startIdx + safeSemitones.length);
+    if (shiftedUp.valid) {
+      chosen = shiftedUp;
+    } else {
+      const shiftedDown = computeForStartIndex(startIdx - safeSemitones.length);
+      if (shiftedDown.valid) {
+        chosen = shiftedDown;
+      } else if (shiftedUp.notesByString.size > 0) {
+        chosen = shiftedUp;
+      }
+    }
   }
 
-  const shiftedUp = computeForStartIndex(startIdx + safeSemitones.length);
-  if (shiftedUp.valid) {
-    return {
-      notesByString: shiftedUp.notesByString,
-      minFret: shiftedUp.minFret,
-      maxFret: shiftedUp.maxFret,
-      baseFret: shiftedUp.baseFret,
-    };
-  }
+  // Si es una escala Blues de 6 notas, añadir la Blue Note en la misma caja
+  if (blueNoteSemitone !== undefined) {
+    const blueNotePitch = (rootPitchClass + blueNoteSemitone) % 12;
+    for (let sIdx = lowestStrIdx; sIdx >= 0; sIdx--) {
+      const str = strings[sIdx];
+      const currentFrets = chosen.notesByString.get(sIdx) || [];
+      if (!str || currentFrets.length === 0) continue;
 
-  const shiftedDown = computeForStartIndex(startIdx - safeSemitones.length);
-  if (shiftedDown.valid) {
-    return {
-      notesByString: shiftedDown.notesByString,
-      minFret: shiftedDown.minFret,
-      maxFret: shiftedDown.maxFret,
-      baseFret: shiftedDown.baseFret,
-    };
+      const sMin = Math.max(0, Math.min(chosen.minFret, Math.min(...currentFrets) - 1));
+      const sMax = Math.min(totalFrets, Math.max(chosen.maxFret, Math.max(...currentFrets) + 1));
+
+      for (let f = sMin; f <= sMax; f++) {
+        if ((str.midi + f) % 12 === blueNotePitch && !currentFrets.includes(f)) {
+          currentFrets.push(f);
+        }
+      }
+      currentFrets.sort((a, b) => a - b);
+      chosen.notesByString.set(sIdx, currentFrets);
+    }
   }
 
   return {
-    notesByString: shiftedUp.notesByString.size > 0 ? shiftedUp.notesByString : primary.notesByString,
-    minFret: shiftedUp.notesByString.size > 0 ? shiftedUp.minFret : primary.minFret,
-    maxFret: shiftedUp.notesByString.size > 0 ? shiftedUp.maxFret : primary.maxFret,
-    baseFret: shiftedUp.notesByString.size > 0 ? shiftedUp.baseFret : primary.baseFret,
+    notesByString: chosen.notesByString,
+    minFret: chosen.minFret,
+    maxFret: chosen.maxFret,
+    baseFret: chosen.baseFret,
   };
 }

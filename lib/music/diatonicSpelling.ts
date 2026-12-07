@@ -113,17 +113,28 @@ export const MODE_INTERVALS_CATALOG: Record<string, number[]> = {
   phrygian: [0, 1, 3, 5, 7, 8, 10],
   lydian: [0, 2, 4, 6, 7, 9, 11],
   mixolydian: [0, 2, 4, 5, 7, 9, 10],
+  mixolydian_b6: [0, 2, 4, 5, 7, 8, 10],
+  lydian_dominant: [0, 2, 4, 6, 7, 9, 10],
+  lydian_augmented: [0, 2, 4, 6, 8, 9, 11],
+  phrygian_dominant: [0, 1, 4, 5, 7, 8, 10],
+  dorian_b2: [0, 1, 3, 5, 7, 9, 10],
   aeolian: [0, 2, 3, 5, 7, 8, 10],
   minor_natural: [0, 2, 3, 5, 7, 8, 10],
   minor: [0, 2, 3, 5, 7, 8, 10],
   locrian: [0, 1, 3, 5, 6, 8, 10],
+  locrian_sharp2: [0, 2, 3, 5, 6, 8, 10],
   minor_harmonic: [0, 2, 3, 5, 7, 8, 11],
   harmonic_minor: [0, 2, 3, 5, 7, 8, 11],
   minor_melodic: [0, 2, 3, 5, 7, 9, 11],
   melodic_minor: [0, 2, 3, 5, 7, 9, 11],
+  altered: [0, 1, 3, 4, 6, 8, 10],
   pentatonic_minor: [0, 3, 5, 7, 10],
+  minor_pentatonic: [0, 3, 5, 7, 10],
   pentatonic_major: [0, 2, 4, 7, 9],
+  major_pentatonic: [0, 2, 4, 7, 9],
   blues: [0, 3, 5, 6, 7, 10],
+  minor_blues: [0, 3, 5, 6, 7, 10],
+  major_blues: [0, 2, 3, 4, 7, 9],
 };
 
 /**
@@ -173,7 +184,13 @@ export function isMajorQualityMode(mode: string = 'ionian'): boolean {
     norm === 'major' ||
     norm === 'lydian' ||
     norm === 'mixolydian' ||
-    norm === 'pentatonic_major'
+    norm === 'mixolydian_b6' ||
+    norm === 'lydian_dominant' ||
+    norm === 'lydian_augmented' ||
+    norm === 'phrygian_dominant' ||
+    norm === 'pentatonic_major' ||
+    norm === 'major_pentatonic' ||
+    norm === 'major_blues'
   );
 }
 
@@ -333,20 +350,35 @@ export function getCleanDiatonicDegreeRoot(
 export function getCleanNoteNameForTonality(
   pitchOrNote: number | string,
   keyRoot: string,
-  mode: string = 'ionian'
+  mode: string = 'ionian',
+  intervalHint?: string
 ): string {
   const targetPitch = typeof pitchOrNote === 'number' ? pitchOrNote : getPitchClass(pitchOrNote);
   const cleanRoot = resolveCleanKeyRoot(keyRoot, mode);
-  const scaleNotes = getCleanDiatonicScaleNotes(cleanRoot, mode);
+  const modeIntervals = MODE_INTERVALS_CATALOG[mode];
 
-  // Buscar si el pitch coincide con alguna nota de la escala diatónica
-  for (const sn of scaleNotes) {
-    if (getPitchClass(sn) === targetPitch) {
-      return sn;
+  // Si el modo tiene 7 intervalos diatónicos definidos (Jónico, Mixolidio b6, Eólico, Frigio, etc.),
+  // devolver la letra consecutiva exacta de la escala para evitar duplicados (ej. A y Bb en D Mixolidio b6).
+  if (!modeIntervals || modeIntervals.length === 7) {
+    const scaleNotes = getCleanDiatonicScaleNotes(cleanRoot, mode);
+    for (const sn of scaleNotes) {
+      if (getPitchClass(sn) === targetPitch) {
+        return sn;
+      }
     }
   }
 
-  // Nota cromática fuera de la escala:
+  if (intervalHint) {
+    const hint = intervalHint.trim();
+    if (hint.startsWith('b') || hint.startsWith('♭')) {
+      return CHROMATIC_NOTES_FLAT[targetPitch];
+    }
+    if (hint.startsWith('#') || hint.startsWith('♯')) {
+      return CHROMATIC_NOTES_SHARP[targetPitch];
+    }
+  }
+
+  // Nota cromática fuera de la escala o escala pentatónica/blues:
   const isFlatKey = cleanRoot.includes('b') || cleanRoot === 'F';
   return isFlatKey ? CHROMATIC_NOTES_FLAT[targetPitch] : CHROMATIC_NOTES_SHARP[targetPitch];
 }

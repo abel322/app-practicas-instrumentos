@@ -812,7 +812,30 @@ export const InteractiveFretboard: React.FC<InteractiveFretboardProps> = ({
     [scrollToFretZone]
   );
 
-  // Tarea 2: Auto-desplazamiento inteligente hacia los trastes del acorde/escala activa
+  const visibleNotes = useMemo(
+    () => activeNotes.filter((n) => !n.isDimmed && n.fret <= totalFrets),
+    [activeNotes, totalFrets]
+  );
+
+  const minActiveFret = useMemo(() => {
+    if (visibleNotes.length > 0) {
+      return Math.min(...visibleNotes.map((n) => n.fret));
+    }
+    return fretFocusRange ? fretFocusRange[0] : 0;
+  }, [visibleNotes, fretFocusRange]);
+
+  const maxActiveFret = useMemo(() => {
+    if (visibleNotes.length > 0) {
+      return Math.max(...visibleNotes.map((n) => n.fret));
+    }
+    return fretFocusRange ? fretFocusRange[1] : 0;
+  }, [visibleNotes, fretFocusRange]);
+
+  const visibleNotesSignature = `${minActiveFret}_${maxActiveFret}_${visibleNotes.length}_${
+    fretFocusRange?.[0] ?? ''
+  }_${fretFocusRange?.[1] ?? ''}`;
+
+  // Tarea 2: Auto-desplazamiento inteligente hacia los trastes de la caja/patrón activo
   const scrollToActiveFrets = useCallback(
     (smooth = true) => {
       const container = containerRef.current;
@@ -820,80 +843,56 @@ export const InteractiveFretboard: React.FC<InteractiveFretboardProps> = ({
 
       if (viewMode !== 'scroll') return;
 
-      // Obtener los trastes de los puntos activos en el voicing/caja actual
-      const activeFretted = activeNotes.filter((n) => !n.isDimmed && n.fret <= totalFrets);
-      const frets = activeFretted.map((n) => n.fret);
-
-      let minFret = 0;
-      let maxFret = 0;
-
-      if (frets.length > 0) {
-        minFret = Math.min(...frets);
-        maxFret = Math.max(...frets);
-      } else if (fretFocusRange) {
-        minFret = fretFocusRange[0];
-        maxFret = fretFocusRange[1];
-      }
-
-      // Regla 1: Si minFret <= 3 (como en C • Forma C Tr. 1–3, o acordes abiertos con Traste 0),
-      // fijar targetLeft = 0 para mostrar limpiamente desde el Traste 0 (cuerdas al aire) al 5 sin recortes
-      if (minFret <= 3) {
+      // Regla 1: Si minActiveFret <= 3 (acordes abiertos o Caja 1 en cejuela),
+      // fijar targetLeft = 0 para mostrar limpiamente desde el Traste 0 al 5 sin recortes
+      if (minActiveFret <= 3) {
         container.scrollTo({ left: 0, behavior: smooth ? 'smooth' : 'auto' });
         return;
       }
 
-      // Regla 2: Si minFret > 3 (ej. Tr. 8–10), medir posición del traste (minFret - 1)
-      // en el DOM para dejar toda la postura centrada con un traste de margen a la izquierda
-      const targetFretIdx = Math.max(0, minFret - 1);
-      const targetFretEl = container.querySelector(`[data-fret="${targetFretIdx}"]`) as HTMLElement | null;
-      const maxFretEl = container.querySelector(`[data-fret="${maxFret}"]`) as HTMLElement | null;
+      // Regla 2: Si minActiveFret > 3 (ej. Caja 3 o P3 que empiezan en traste 6 o 7),
+      // posicionar el visor directamente en minActiveFret - 1 para dejar las notas a la vista sin espacios vacíos
+      const targetFretIdx = Math.max(0, minActiveFret - 1);
+      const targetFretEl = container.querySelector(
+        `[data-fret="${targetFretIdx}"]`
+      ) as HTMLElement | null;
 
-      if (targetFretEl && maxFretEl) {
+      if (targetFretEl) {
         const containerRect = container.getBoundingClientRect();
         const targetRect = targetFretEl.getBoundingClientRect();
-        const maxRect = maxFretEl.getBoundingClientRect();
-
-        const chordCenterInScroll =
-          (targetRect.left + maxRect.right) / 2 - containerRect.left + container.scrollLeft;
-        const targetLeft = Math.max(0, Math.round(chordCenterInScroll - container.clientWidth / 2));
-
-        container.scrollTo({ left: targetLeft, behavior: smooth ? 'smooth' : 'auto' });
-      } else if (targetFretEl) {
-        const containerRect = container.getBoundingClientRect();
-        const targetRect = targetFretEl.getBoundingClientRect();
-        const targetLeft = Math.max(0, Math.round(targetRect.left - containerRect.left + container.scrollLeft - 16));
+        const targetLeft = Math.max(
+          0,
+          Math.round(targetRect.left - containerRect.left + container.scrollLeft - 8)
+        );
         container.scrollTo({ left: targetLeft, behavior: smooth ? 'smooth' : 'auto' });
       }
     },
-    [activeNotes, totalFrets, fretFocusRange, viewMode]
+    [minActiveFret, viewMode]
   );
 
   const isInitialMount = useRef(true);
 
-  // Ejecutar scrollToActiveFrets al montar y al cambiar de acorde, escala, tonalidad o CAGED
+  // Ejecutar scrollToActiveFrets después de que React renderice la nueva caja/patrón (requestAnimationFrame)
   useEffect(() => {
-    if (isEditorActive) return;
-    if (viewMode === 'scroll') {
-      const isFirst = isInitialMount.current;
-      if (isFirst) {
-        isInitialMount.current = false;
-        // Al montar la página: instantáneo (smooth = false) para que el acorde inicial aparezca visible de inmediato
-        requestAnimationFrame(() => {
-          scrollToActiveFrets(false);
-        });
-        const timerInit = setTimeout(() => {
-          scrollToActiveFrets(false);
-        }, 80);
-        return () => clearTimeout(timerInit);
-      }
+    if (isEditorActive || viewMode !== 'scroll') return;
 
-      // En cambios de acorde / forma CAGED: desplazamiento suave
-      const timer = setTimeout(() => {
-        scrollToActiveFrets(true);
-      }, 50);
-      return () => clearTimeout(timer);
+    const isFirst = isInitialMount.current;
+    if (isFirst) {
+      isInitialMount.current = false;
     }
-  }, [activeNotes, totalFrets, fretFocusRange, viewMode, scrollToActiveFrets, isEditorActive]);
+
+    let raf2 = 0;
+    const raf1 = requestAnimationFrame(() => {
+      raf2 = requestAnimationFrame(() => {
+        scrollToActiveFrets(!isFirst);
+      });
+    });
+
+    return () => {
+      cancelAnimationFrame(raf1);
+      if (raf2) cancelAnimationFrame(raf2);
+    };
+  }, [visibleNotesSignature, minActiveFret, totalFrets, viewMode, isEditorActive, scrollToActiveFrets]);
 
   const handleFocusActiveNotes = useCallback(() => {
     if (activeNotes.length === 0) {

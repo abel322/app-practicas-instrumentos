@@ -97,6 +97,13 @@ export interface EditableNote {
 
 const FRET_EDITS_STORAGE_KEY = 'fretboard_custom_neck_edits_v1';
 const CUSTOM_PROGS_CACHE_KEY = 'fretboard_custom_progressions_v1';
+const LAST_STATE_STORAGE_KEY = 'fretboard_last_state_v1';
+const FIVE_BOX_SCALE_IDS = new Set([
+  'minor_pentatonic',
+  'major_pentatonic',
+  'minor_blues',
+  'major_blues',
+]);
 type FretEditAction = 'added' | 'diana' | 'hidden';
 type CustomFretEditsMap = Record<string, Record<string, FretEditAction>>;
 
@@ -177,6 +184,10 @@ export default function FretboardPage() {
   const [customProgressions, setCustomProgressions] = useState<ProgressionDef[]>([]);
   const [progressionToast, setProgressionToast] = useState<string | null>(null);
   const hasHydratedCustomProgsRef = useRef(false);
+  const hasHydratedLastStateRef = useRef(false);
+  const pendingSavedProgIdRef = useRef<string | null>(null);
+  const pendingSavedStepIdxRef = useRef<number | null>(null);
+  const [hasLoadedCustomProgsFromServer, setHasLoadedCustomProgsFromServer] = useState(false);
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [isCreateProgModalOpen, setIsCreateProgModalOpen] = useState<boolean>(false);
   const [editingProgression, setEditingProgression] = useState<ProgressionDef | null>(null);
@@ -186,6 +197,126 @@ export default function FretboardPage() {
   const hasHydratedFretEditsRef = useRef(false);
   const [stepResourceOverrides, setStepResourceOverrides] = useState<Record<string, string>>({});
   const [previewBorrowedChord, setPreviewBorrowedChord] = useState<BorrowedChordInfo | null>(null);
+
+  // Restaurar la última sesión activa desde localStorage al montar
+  useEffect(() => {
+    try {
+      const raw = window.localStorage.getItem(LAST_STATE_STORAGE_KEY);
+      if (raw) {
+        const s = JSON.parse(raw);
+        if (s && typeof s === 'object') {
+          if (s.activeTab === 'chords' || s.activeTab === 'scales' || s.activeTab === 'progressions') {
+            setStudyMode(s.activeTab);
+          }
+          if (s.instrument === 'guitar_6' || s.instrument === 'bass_4' || s.instrument === 'bass_5') {
+            setInstrument(s.instrument);
+          }
+          if (typeof s.selectedKey === 'string' && s.selectedKey.trim()) {
+            setRootNote(s.selectedKey);
+          }
+          if (typeof s.selectedProgressionId === 'string' && s.selectedProgressionId.trim()) {
+            pendingSavedProgIdRef.current = s.selectedProgressionId;
+            setSelectedProgressionId(s.selectedProgressionId);
+          }
+          if (typeof s.selectedChordIndex === 'number' && s.selectedChordIndex >= 0) {
+            pendingSavedStepIdxRef.current = s.selectedChordIndex;
+            setCurrentProgressionStepIndex(s.selectedChordIndex);
+          }
+          if (typeof s.fretboardSystem === 'string') {
+            const sys =
+              s.fretboardSystem === 'full'
+                ? 'all'
+                : s.fretboardSystem === '3to2'
+                ? 'three_to_two'
+                : s.fretboardSystem;
+            if (sys === 'all' || sys === 'caged' || sys === '3nps' || sys === 'three_to_two') {
+              setProgressionSystem(sys);
+            }
+          }
+          if (typeof s.selectedBox === 'number' && s.selectedBox >= 1 && s.selectedBox <= 5) {
+            setActiveCagedBoxId(s.selectedBox);
+          }
+          if (typeof s.selectedNpsPattern === 'number' && s.selectedNpsPattern >= 1 && s.selectedNpsPattern <= 7) {
+            setProgressionNpsPatternId(s.selectedNpsPattern);
+          }
+          if (typeof s.selectedThreeToTwoPattern === 'string' && s.selectedThreeToTwoPattern) {
+            setSelectedThreeToTwoPattern(s.selectedThreeToTwoPattern);
+          }
+          if (typeof s.viewMode === 'string') {
+            if (s.viewMode === 'chord' || s.viewMode === 'chord_tones') {
+              setImprovMode('chord_tones');
+            } else if (s.viewMode === 'scale' || s.viewMode === 'both' || s.viewMode === 'scale_mode') {
+              setImprovMode('both');
+            }
+          }
+          if (typeof s.scaleKey === 'string' && s.scaleKey in SCALES_CATALOG) {
+            setScaleKey(s.scaleKey as ScaleKey);
+          }
+          if (s.scaleSystem === 'caged' || s.scaleSystem === '3nps' || s.scaleSystem === 'three_to_two') {
+            setScaleSystem(s.scaleSystem);
+          }
+          if (typeof s.activePatternId === 'number' && s.activePatternId >= 1) {
+            setActivePatternId(s.activePatternId);
+          }
+          if (s.displayMode === 'notes' || s.displayMode === 'degrees' || s.displayMode === 'fingers') {
+            setDisplayMode(s.displayMode);
+          }
+          if (typeof s.bpm === 'number' && s.bpm >= 40 && s.bpm <= 220) {
+            setBpm(s.bpm);
+          }
+        }
+      }
+    } catch {
+      // Ignorar si localStorage no está disponible o el JSON es inválido
+    } finally {
+      hasHydratedLastStateRef.current = true;
+    }
+  }, []);
+
+  // Guardar automáticamente el estado activo en localStorage ante cualquier cambio
+  useEffect(() => {
+    if (!hasHydratedLastStateRef.current) return;
+    try {
+      window.localStorage.setItem(
+        LAST_STATE_STORAGE_KEY,
+        JSON.stringify({
+          activeTab: studyMode,
+          instrument,
+          selectedKey: rootNote,
+          selectedProgressionId,
+          selectedChordIndex: currentProgressionStepIndex,
+          fretboardSystem: progressionSystem,
+          selectedBox: activeCagedBoxId,
+          selectedNpsPattern: progressionNpsPatternId,
+          selectedThreeToTwoPattern,
+          viewMode: improvMode,
+          scaleKey,
+          scaleSystem,
+          activePatternId,
+          displayMode,
+          bpm,
+        })
+      );
+    } catch {
+      // Ignorar errores de almacenamiento
+    }
+  }, [
+    studyMode,
+    instrument,
+    rootNote,
+    selectedProgressionId,
+    currentProgressionStepIndex,
+    progressionSystem,
+    activeCagedBoxId,
+    progressionNpsPatternId,
+    selectedThreeToTwoPattern,
+    improvMode,
+    scaleKey,
+    scaleSystem,
+    activePatternId,
+    displayMode,
+    bpm,
+  ]);
 
   // Cargar ediciones directas de mástil desde localStorage
   useEffect(() => {
@@ -275,6 +406,7 @@ export default function FretboardPage() {
       .finally(() => {
         if (!isCancelled) {
           hasHydratedCustomProgsRef.current = true;
+          setHasLoadedCustomProgsFromServer(true);
         }
       });
     return () => {
@@ -301,6 +433,32 @@ export default function FretboardPage() {
   const allProgressions = useMemo(() => {
     return [...customProgressions, ...PROGRESSIONS_CATALOG];
   }, [customProgressions]);
+
+  // Validar la progresión y paso restaurados una vez que han cargado las progresiones personalizadas
+  useEffect(() => {
+    if (!hasLoadedCustomProgsFromServer) return;
+    const targetId = pendingSavedProgIdRef.current || selectedProgressionId;
+    const found = allProgressions.find((p) => p.id === targetId);
+    if (found) {
+      if (pendingSavedProgIdRef.current) {
+        setSelectedProgressionId(found.id);
+      }
+      if (pendingSavedStepIdxRef.current !== null) {
+        const clampedIdx = Math.min(
+          Math.max(0, pendingSavedStepIdxRef.current),
+          Math.max(0, found.steps.length - 1)
+        );
+        setCurrentProgressionStepIndex(clampedIdx);
+      }
+      pendingSavedProgIdRef.current = null;
+      pendingSavedStepIdxRef.current = null;
+    } else if (pendingSavedProgIdRef.current) {
+      pendingSavedProgIdRef.current = null;
+      pendingSavedStepIdxRef.current = null;
+      setSelectedProgressionId(allProgressions[0]?.id || 'ii_v_i');
+      setCurrentProgressionStepIndex(0);
+    }
+  }, [hasLoadedCustomProgsFromServer, allProgressions, selectedProgressionId]);
 
   const activeProgression = useMemo(() => {
     return allProgressions.find((p) => p.id === selectedProgressionId) || allProgressions[0] || PROGRESSIONS_CATALOG[0];
@@ -376,19 +534,18 @@ export default function FretboardPage() {
     return result;
   }, [stepResourceOverrides, selectedProgressionId]);
 
-  const isPentatonicActiveInProgression =
-    studyMode === 'progressions' &&
-    (activeStepResourceId === 'minor_pentatonic' || activeStepResourceId === 'major_pentatonic');
+  const isFiveBoxScaleInProgression =
+    studyMode === 'progressions' && FIVE_BOX_SCALE_IDS.has(activeStepResourceId);
 
-  // Pentatónicas usan 5 Cajas (2 notas/cuerda) o Mástil Completo; cambiar automáticamente si estaba en 3NPS o 3 a 2
+  // Pentatónicas y Blues (5 y 6 notas) usan 5 Cajas o Mástil Completo; cambiar automáticamente si estaba en 3NPS o 3 a 2
   useEffect(() => {
     if (
-      isPentatonicActiveInProgression &&
+      isFiveBoxScaleInProgression &&
       (progressionSystem === '3nps' || progressionSystem === 'three_to_two')
     ) {
       setProgressionSystem('caged');
     }
-  }, [isPentatonicActiveInProgression, progressionSystem]);
+  }, [isFiveBoxScaleInProgression, progressionSystem]);
 
   const handleStepImprovResourceChange = useCallback(
     (stepIndex: number, resourceId: string) => {
@@ -495,7 +652,13 @@ export default function FretboardPage() {
 
     const customNotes = customResource.intervals.map((intervalItem) => {
       const semitoneValue = typeof intervalItem === 'number' ? intervalItem : intervalItem.semitones;
-      return getCleanNoteNameForTonality((safeRootIdx + semitoneValue + 12) % 12, currentStep.rootNote);
+      const intervalHint = typeof intervalItem === 'object' ? intervalItem.label : undefined;
+      return getCleanNoteNameForTonality(
+        (safeRootIdx + semitoneValue + 12) % 12,
+        currentStep.rootNote,
+        customResource.id,
+        intervalHint
+      );
     });
 
     const resourceTitle = customResource.name || customResource.label || '';
@@ -1698,20 +1861,29 @@ export default function FretboardPage() {
 
       const notes: ActiveFretNote[] = [];
       const cleanRootPitch = getPitchClass(cleanStepRoot);
-      const isPentatonic =
-        customResource?.type === 'pentatonic' && customResource.intervals.length === 5;
+      const activeSpellingMode = customResource ? customResource.id : guide.primaryMode.scaleKey;
+      const isFiveBoxScale = Boolean(
+        customResource && FIVE_BOX_SCALE_IDS.has(customResource.id)
+      );
 
-      // Flujo dedicado para Pentatónicas en 5 Cajas (2 notas por cuerda exactas)
-      if (isPentatonic && progressionSystem !== 'all' && customResource) {
-        const pentatonicSemitones = customResource.intervals.map((i) =>
+      // Flujo dedicado para Pentatónicas y Blues (5 y 6 notas) en 5 Cajas estándar
+      if (isFiveBoxScale && progressionSystem !== 'all' && customResource) {
+        const scaleSemitones = customResource.intervals.map((i) =>
           typeof i === 'number' ? i : i.semitones
         );
+        const blueNoteSemitone =
+          customResource.id === 'major_blues'
+            ? 3
+            : customResource.id === 'minor_blues'
+            ? 6
+            : undefined;
         const pentatonicBox = getPentatonicBoxNotesByString(
           config.strings,
           cleanRootPitch,
-          pentatonicSemitones,
+          scaleSemitones,
           activeCagedBoxId,
-          config.totalFrets
+          config.totalFrets,
+          blueNoteSemitone
         );
 
         config.strings.forEach((str, sIdx) => {
@@ -1770,7 +1942,12 @@ export default function FretboardPage() {
             notes.push({
               stringIndex: sIdx,
               fret: cand.fret,
-              note: getCleanNoteNameForTonality(cand.fn.midi % 12, cleanStepRoot),
+              note: getCleanNoteNameForTonality(
+                cand.fn.midi % 12,
+                cleanStepRoot,
+                activeSpellingMode,
+                cand.interval
+              ),
               interval: cand.interval,
               role: cand.role,
               isTargetTone: cand.isTargetTone,
@@ -1943,7 +2120,12 @@ export default function FretboardPage() {
           notes.push({
             stringIndex: sIdx,
             fret: cand.fret,
-            note: getCleanNoteNameForTonality(cand.fn.midi % 12, cleanStepRoot),
+            note: getCleanNoteNameForTonality(
+              cand.fn.midi % 12,
+              cleanStepRoot,
+              activeSpellingMode,
+              cand.interval
+            ),
             interval: cand.interval,
             role: cand.role,
             isTargetTone: cand.isTargetTone,
@@ -2197,15 +2379,28 @@ export default function FretboardPage() {
         : (resolveProgressionChords(activeProgression, cleanRootNote)[currentProgressionStepIndex] ||
             resolveProgressionChords(activeProgression, cleanRootNote)[0])?.rootNote || cleanRootNote;
 
-      if (isPentatonicActiveInProgression && progressionSystem !== 'all') {
+      if (isFiveBoxScaleInProgression && progressionSystem !== 'all') {
         const semitones =
-          activeStepResourceId === 'major_pentatonic' ? [0, 2, 4, 7, 9] : [0, 3, 5, 7, 10];
+          activeStepResourceId === 'major_pentatonic'
+            ? [0, 2, 4, 7, 9]
+            : activeStepResourceId === 'major_blues'
+            ? [0, 2, 3, 4, 7, 9]
+            : activeStepResourceId === 'minor_blues'
+            ? [0, 3, 5, 6, 7, 10]
+            : [0, 3, 5, 7, 10];
+        const blueNoteSemitone =
+          activeStepResourceId === 'major_blues'
+            ? 3
+            : activeStepResourceId === 'minor_blues'
+            ? 6
+            : undefined;
         const pentatonicBox = getPentatonicBoxNotesByString(
           config.strings,
           getPitchClass(chordRoot),
           semitones,
           activeCagedBoxId,
-          config.totalFrets
+          config.totalFrets,
+          blueNoteSemitone
         );
         return [pentatonicBox.minFret, pentatonicBox.maxFret];
       }
@@ -2288,7 +2483,7 @@ export default function FretboardPage() {
     config.totalFrets,
     config.strings,
     previewBorrowedChord,
-    isPentatonicActiveInProgression,
+    isFiveBoxScaleInProgression,
     activeStepResourceId,
   ]);
 
@@ -2359,10 +2554,6 @@ export default function FretboardPage() {
       }
     };
   }, [progressionPlaying, studyMode, bpm, advanceProgressionStep]);
-
-  useEffect(() => {
-    setCurrentProgressionStepIndex(0);
-  }, [selectedProgressionId, rootNote]);
 
   // Navegación bidireccional entre Cajas CAGED, Patrones de Escalas y Progresiones
   const handlePrevBox = useCallback(() => {
@@ -2454,7 +2645,10 @@ export default function FretboardPage() {
     if (preset.cagedBoxId) setActiveCagedBoxId(preset.cagedBoxId);
     if (preset.cagedDegreeIndex !== undefined) setActiveChordDegreeIndex(preset.cagedDegreeIndex);
     if (preset.scale) setScaleKey(preset.scale);
-    if (preset.progression) setSelectedProgressionId(preset.progression);
+    if (preset.progression) {
+      setSelectedProgressionId(preset.progression);
+      setCurrentProgressionStepIndex(0);
+    }
   };
 
   return (
@@ -2550,6 +2744,7 @@ export default function FretboardPage() {
           onProgressionIdChange={(id) => {
             setPreviewBorrowedChord(null);
             setSelectedProgressionId(id);
+            setCurrentProgressionStepIndex(0);
           }}
           progressionPlaying={progressionPlaying}
           onToggleProgressionPlay={() => {
@@ -2601,7 +2796,7 @@ export default function FretboardPage() {
             onSelectBorrowedChord={handleSelectBorrowedChord}
             onAddBorrowedChordToProgression={handleAddBorrowedChordToProgression}
             onReplaceCurrentProgressionChord={handleReplaceCurrentProgressionChord}
-            isPentatonicScale={isPentatonicActiveInProgression}
+            isPentatonicScale={isFiveBoxScaleInProgression}
           />
         )}
 
