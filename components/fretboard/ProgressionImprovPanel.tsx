@@ -35,6 +35,15 @@ interface ProgressionImprovPanelProps {
   onAddBorrowedChordToProgression?: (chord: BorrowedChordInfo) => void;
   onReplaceCurrentProgressionChord?: (chord: BorrowedChordInfo) => void;
   isPentatonicScale?: boolean;
+  currentProgressionStep?: {
+    index: number;
+    chordName: string;
+    degreeLabel: string;
+    isBorrowed: boolean;
+  } | null;
+  matchingBorrowedStepIndex?: number;
+  canRemoveProgressionStep?: boolean;
+  onRemoveProgressionStep?: (stepIndex: number) => void;
 }
 
 export function ProgressionImprovPanel({
@@ -57,6 +66,10 @@ export function ProgressionImprovPanel({
   onAddBorrowedChordToProgression,
   onReplaceCurrentProgressionChord,
   isPentatonicScale = false,
+  currentProgressionStep,
+  matchingBorrowedStepIndex = -1,
+  canRemoveProgressionStep = false,
+  onRemoveProgressionStep,
 }: ProgressionImprovPanelProps) {
   const [isModalInterchangeOpen, setIsModalInterchangeOpen] = useState(false);
 
@@ -329,6 +342,10 @@ export function ProgressionImprovPanel({
           onSelectBorrowedChord={onSelectBorrowedChord}
           onAddBorrowedChordToProgression={onAddBorrowedChordToProgression}
           onReplaceCurrentProgressionChord={onReplaceCurrentProgressionChord}
+          currentProgressionStep={currentProgressionStep}
+          matchingBorrowedStepIndex={matchingBorrowedStepIndex}
+          canRemoveProgressionStep={canRemoveProgressionStep}
+          onRemoveProgressionStep={onRemoveProgressionStep}
         />
       )}
     </div>

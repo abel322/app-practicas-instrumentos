@@ -790,6 +790,109 @@ export default function FretboardPage() {
     [activeProgression, currentProgressionStepIndex, showProgressionToast]
   );
 
+  const handleRemoveProgressionStep = useCallback(
+    (stepIndex: number) => {
+      if (activeProgression.steps.length <= 1) return;
+
+      const updatedSteps = activeProgression.steps.filter((_, i) => i !== stepIndex);
+      const isCustomAlready = Boolean(
+        activeProgression.isCustom ||
+          activeProgression.id.startsWith('custom_') ||
+          activeProgression.name.startsWith('★')
+      );
+      const updatedProgId = isCustomAlready ? activeProgression.id : `custom_mod_${Date.now()}`;
+      const updatedProgName = isCustomAlready
+        ? activeProgression.name
+        : `★ ${activeProgression.name.replace(/^★\s*/, '')} (Modificada)`;
+
+      const updatedProg: ProgressionDef = {
+        ...activeProgression,
+        id: updatedProgId,
+        name: updatedProgName,
+        steps: updatedSteps,
+        isCustom: true,
+      };
+
+      setCustomProgressions((prev) => {
+        const idx = prev.findIndex((p) => p.id === updatedProg.id);
+        if (idx !== -1) {
+          const next = [...prev];
+          next[idx] = updatedProg;
+          return next;
+        }
+        return [updatedProg, ...prev];
+      });
+
+      setStepResourceOverrides((prev) => {
+        const prefix = `${updatedProgId}_`;
+        const next: Record<string, string> = {};
+        Object.entries(prev).forEach(([k, v]) => {
+          if (!k.startsWith(prefix)) next[k] = v;
+        });
+        return next;
+      });
+
+      if (isCustomAlready && !updatedProg.id.startsWith('custom_')) {
+        fetch(`/api/progressions/${encodeURIComponent(updatedProg.id)}`, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            name: updatedProg.name.replace(/^★\s*/, ''),
+            category: updatedProg.genre || 'Personalizada',
+            chords: serializeProgressionStepsForStorage(updatedSteps),
+          }),
+        }).catch((err) => console.warn('Error al eliminar acorde de BD:', err));
+      }
+
+      if (stepIndex < currentProgressionStepIndex) {
+        setCurrentProgressionStepIndex((prev) => Math.max(0, prev - 1));
+      } else if (stepIndex === currentProgressionStepIndex) {
+        setCurrentProgressionStepIndex(
+          Math.max(0, Math.min(stepIndex - 1, updatedSteps.length - 1))
+        );
+      } else if (currentProgressionStepIndex >= updatedSteps.length) {
+        setCurrentProgressionStepIndex(updatedSteps.length - 1);
+      }
+
+      setSelectedProgressionId(updatedProgId);
+      setPreviewBorrowedChord(null);
+      showProgressionToast('Acorde eliminado de la progresión');
+    },
+    [activeProgression, currentProgressionStepIndex, showProgressionToast]
+  );
+
+  const currentResolvedStepInfo = useMemo(() => {
+    const resolved = resolveProgressionChords(activeProgression, cleanRootNote);
+    const safeIdx = Math.min(
+      Math.max(0, currentProgressionStepIndex),
+      Math.max(0, resolved.length - 1)
+    );
+    const cur = resolved[safeIdx];
+    if (!cur) return null;
+    return {
+      index: safeIdx,
+      chordName: cur.fullChordLabel,
+      degreeLabel: cur.roman,
+      isBorrowed: Boolean(cur.isBorrowed),
+    };
+  }, [activeProgression, cleanRootNote, currentProgressionStepIndex]);
+
+  const matchingBorrowedStepIndex = useMemo(() => {
+    if (!previewBorrowedChord) return -1;
+    const norm = (d: string) => d.trim().replace(/^b/, '♭').toLowerCase();
+    const target = norm(previewBorrowedChord.degreeLabel);
+    const currentStep = activeProgression.steps[currentProgressionStepIndex];
+    if (currentStep && norm(currentStep.roman) === target) {
+      return currentProgressionStepIndex;
+    }
+    for (let i = activeProgression.steps.length - 1; i >= 0; i--) {
+      if (norm(activeProgression.steps[i].roman) === target) {
+        return i;
+      }
+    }
+    return -1;
+  }, [previewBorrowedChord, activeProgression, currentProgressionStepIndex]);
+
   const config = INSTRUMENTS[instrument];
 
   // Voicings de los 7 Acordes Diatónicos en CAGED con Selector de Modo y Extensiones
@@ -2770,6 +2873,7 @@ export default function FretboardPage() {
           onOpenCreateModal={handleOpenCreateModal}
           onEditProgression={handleEditProgression}
           onDeleteProgression={handleDeleteProgression}
+          onRemoveProgressionStep={handleRemoveProgressionStep}
           stepScaleOverrides={activeProgStepScaleOverrides}
         />
 
@@ -2797,6 +2901,10 @@ export default function FretboardPage() {
             onAddBorrowedChordToProgression={handleAddBorrowedChordToProgression}
             onReplaceCurrentProgressionChord={handleReplaceCurrentProgressionChord}
             isPentatonicScale={isFiveBoxScaleInProgression}
+            currentProgressionStep={currentResolvedStepInfo}
+            matchingBorrowedStepIndex={matchingBorrowedStepIndex}
+            canRemoveProgressionStep={activeProgression.steps.length > 1}
+            onRemoveProgressionStep={handleRemoveProgressionStep}
           />
         )}
 

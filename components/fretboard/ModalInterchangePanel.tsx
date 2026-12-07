@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
-import { Shuffle, Volume2, Plus, RefreshCw, ChevronDown, ChevronUp, Sparkles, Music } from 'lucide-react';
+import { Shuffle, Volume2, Plus, RefreshCw, ChevronDown, ChevronUp, Sparkles, Trash2 } from 'lucide-react';
 import {
   getModalInterchangeChords,
   BorrowedChordInfo,
@@ -14,6 +14,15 @@ export interface ModalInterchangePanelProps {
   onAddBorrowedChordToProgression?: (chord: BorrowedChordInfo) => void;
   onReplaceCurrentProgressionChord?: (chord: BorrowedChordInfo) => void;
   embedded?: boolean;
+  currentProgressionStep?: {
+    index: number;
+    chordName: string;
+    degreeLabel: string;
+    isBorrowed: boolean;
+  } | null;
+  matchingBorrowedStepIndex?: number;
+  canRemoveProgressionStep?: boolean;
+  onRemoveProgressionStep?: (stepIndex: number) => void;
 }
 
 export function ModalInterchangePanel({
@@ -23,14 +32,38 @@ export function ModalInterchangePanel({
   onAddBorrowedChordToProgression,
   onReplaceCurrentProgressionChord,
   embedded = false,
+  currentProgressionStep,
+  matchingBorrowedStepIndex = -1,
+  canRemoveProgressionStep = false,
+  onRemoveProgressionStep,
 }: ModalInterchangePanelProps) {
   const [isOpen, setIsOpen] = useState<boolean>(false);
   const groups = getModalInterchangeChords(tonalityRoot);
 
   // Buscar el acorde activo seleccionado actualmente si existe
-  const activeChord = groups
-    .flatMap((g) => g.chords)
-    .find((c) => c.id === activeBorrowedChordId);
+  const allBorrowedChords = groups.flatMap((g) => g.chords);
+  const activeChord = allBorrowedChords.find((c) => c.id === activeBorrowedChordId);
+
+  const normalizeDegreeStr = (d: string) => d.trim().replace(/^b/, '♭').toLowerCase();
+  const matchedStepBorrowedChord =
+    !activeChord && currentProgressionStep?.isBorrowed
+      ? allBorrowedChords.find(
+          (c) =>
+            normalizeDegreeStr(c.degreeLabel) ===
+              normalizeDegreeStr(currentProgressionStep.degreeLabel) ||
+            c.chordName === currentProgressionStep.chordName
+        )
+      : undefined;
+
+  const bannerChord = activeChord || matchedStepBorrowedChord;
+  const removableStepIndex =
+    !canRemoveProgressionStep || !onRemoveProgressionStep
+      ? -1
+      : activeChord && matchingBorrowedStepIndex >= 0
+      ? matchingBorrowedStepIndex
+      : currentProgressionStep?.isBorrowed
+      ? currentProgressionStep.index
+      : -1;
 
   const innerContent = (
     <div className={embedded ? 'pt-2 mt-1 border-t border-slate-800/80 flex flex-col gap-2' : 'mt-3 pt-3 border-t border-slate-800/80 flex flex-col gap-3'}>
@@ -104,30 +137,30 @@ export function ModalInterchangePanel({
             ))}
           </div>
 
-          {/* Banner de Acción cuando hay un Acorde Prestado Seleccionado */}
-          {activeChord && (
+          {/* Banner de Acción cuando hay un Acorde Prestado Seleccionado o Activo en la Progresión */}
+          {bannerChord && (
             <div className="p-2.5 rounded-xl bg-gradient-to-r from-amber-950/40 via-purple-950/30 to-slate-950 border border-amber-500/40 flex flex-wrap items-center justify-between gap-2 shadow-inner">
               <div className="flex items-center gap-2 min-w-0">
                 <Sparkles className="w-4 h-4 text-amber-400 shrink-0" />
                 <div className="flex flex-col min-w-0">
                   <div className="flex items-center gap-1.5 flex-wrap">
                     <span className="text-xs font-black text-amber-300">
-                      {activeChord.chordName}
+                      {bannerChord.chordName}
                     </span>
                     <span className="text-[10px] font-mono px-1.5 py-0.2 rounded bg-amber-400/20 text-amber-200 border border-amber-400/30">
-                      {activeChord.degreeDisplay} ({activeChord.parallelModeLabel})
+                      {bannerChord.degreeDisplay} ({bannerChord.parallelModeLabel})
                     </span>
                   </div>
                   <span className="text-[10px] text-cyan-300 truncate font-mono">
-                    💡 Modo recomendado: <b>{activeChord.suggestedScaleName}</b> • {activeChord.harmonicFunction}
+                    💡 Modo recomendado: <b>{bannerChord.suggestedScaleName}</b> • {bannerChord.harmonicFunction}
                   </span>
                 </div>
               </div>
 
-              <div className="flex items-center gap-1.5 shrink-0 ml-auto">
+              <div className="flex items-center gap-1.5 shrink-0 ml-auto flex-wrap">
                 <button
                   type="button"
-                  onClick={() => onSelectBorrowedChord(activeChord)}
+                  onClick={() => onSelectBorrowedChord(bannerChord)}
                   className="px-2 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 text-amber-300 border border-slate-700 text-xs font-bold flex items-center gap-1 active:scale-95"
                   title="Tocar acorde nuevamente"
                 >
@@ -138,7 +171,7 @@ export function ModalInterchangePanel({
                 {onReplaceCurrentProgressionChord && (
                   <button
                     type="button"
-                    onClick={() => onReplaceCurrentProgressionChord(activeChord)}
+                    onClick={() => onReplaceCurrentProgressionChord(bannerChord)}
                     className="px-2.5 py-1 rounded-lg bg-purple-700 hover:bg-purple-600 text-white text-xs font-bold flex items-center gap-1 shadow-sm active:scale-95 transition-all"
                     title="Reemplazar el acorde actualmente seleccionado en la progresión con este acorde prestado"
                   >
@@ -150,12 +183,24 @@ export function ModalInterchangePanel({
                 {onAddBorrowedChordToProgression && (
                   <button
                     type="button"
-                    onClick={() => onAddBorrowedChordToProgression(activeChord)}
+                    onClick={() => onAddBorrowedChordToProgression(bannerChord)}
                     className="px-2.5 py-1 rounded-lg bg-[#0891b2] hover:bg-[#0e7490] text-white text-xs font-black flex items-center gap-1 shadow-sm active:scale-95 transition-all"
                     title="Añadir este acorde prestado como nuevo paso al final de la progresión activa"
                   >
                     <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
                     <span>+ Añadir a Progresión</span>
+                  </button>
+                )}
+
+                {removableStepIndex >= 0 && onRemoveProgressionStep && (
+                  <button
+                    type="button"
+                    onClick={() => onRemoveProgressionStep(removableStepIndex)}
+                    className="px-2.5 py-1 rounded-lg bg-rose-500/20 hover:bg-rose-500/35 text-rose-300 border border-rose-500/40 text-xs font-bold flex items-center gap-1 shadow-sm active:scale-95 transition-all"
+                    title="Quitar este acorde prestado de la progresión activa"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>Quitar</span>
                   </button>
                 )}
               </div>

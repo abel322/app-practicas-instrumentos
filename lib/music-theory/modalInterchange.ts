@@ -265,7 +265,13 @@ export function getModalInterchangeChords(tonalityRoot: string): ModalInterchang
     const modeDef = PARALLEL_MODE_DEFINITIONS[modeKey];
     const chords: BorrowedChordInfo[] = modeDef.chordDefs.map((def) => {
       const chordRootIdx = (rootIdx + def.semitoneOffset) % 12;
-      const chordRoot = getCleanNoteNameForTonality(chordRootIdx, cleanKeyRoot);
+      const isFlatBorrowed = def.degreeLabel.startsWith('♭') || def.degreeLabel.startsWith('b');
+      const chordRoot = getCleanNoteNameForTonality(
+        chordRootIdx,
+        cleanKeyRoot,
+        def.parallelMode,
+        isFlatBorrowed ? 'b' : undefined
+      );
 
       const suffix =
         def.chordKey === 'major'

@@ -102,11 +102,10 @@ export function FretboardViewControls({
 
   return (
     <div
-      className={`flex flex-col gap-1.5 px-2.5 sm:px-3 py-1.5 text-xs backdrop-blur-md transition-all ${
-        isFullscreen
-          ? 'bg-slate-900/95 border border-slate-800 rounded-xl mb-2 shrink-0 shadow-lg'
-          : 'bg-[#16161a] border-b border-slate-800'
-      }`}
+      className={`flex flex-col gap-1.5 px-2.5 sm:px-3 py-1.5 text-xs backdrop-blur-md transition-all ${isFullscreen
+        ? 'bg-slate-900/95 border border-slate-800 rounded-xl mb-2 shrink-0 shadow-lg'
+        : 'bg-[#16161a] border-b border-slate-800'
+        }`}
     >
       {/* FILA A */}
       <div className="w-full flex flex-wrap items-center justify-between gap-1.5">
@@ -143,11 +142,10 @@ export function FretboardViewControls({
               <button
                 type="button"
                 onClick={onToggleLoop}
-                className={`px-2 py-0.5 rounded-lg text-xs font-bold flex items-center gap-1 transition-all ${
-                  isLooping
-                    ? 'bg-amber-400 text-slate-950 font-black animate-pulse'
-                    : 'bg-emerald-600 hover:bg-emerald-500 text-white'
-                }`}
+                className={`px-2 py-0.5 rounded-lg text-xs font-bold flex items-center gap-1 transition-all ${isLooping
+                  ? 'bg-amber-400 text-slate-950 font-black animate-pulse'
+                  : 'bg-emerald-600 hover:bg-emerald-500 text-white'
+                  }`}
                 title={isLooping ? 'Detener bucle' : 'Iniciar bucle con metrónomo'}
               >
                 {isLooping ? <Square className="w-3 h-3 fill-current" /> : <Play className="w-3 h-3 fill-current" />}
@@ -187,18 +185,16 @@ export function FretboardViewControls({
 
         {/* Selector Segmentado de Modo de Visualización: [ Nota | Grado | Dedo ] */}
         <div
-          className={`flex items-center gap-0.5 bg-slate-950 p-1 rounded-xl border border-slate-800 shrink-0 ${
-            isProgressionsMode ? '' : 'ml-auto'
-          }`}
+          className={`flex items-center gap-0.5 bg-slate-950 p-1 rounded-xl border border-slate-800 shrink-0 ${isProgressionsMode ? '' : 'ml-auto'
+            }`}
         >
           <button
             type="button"
             onClick={() => onDisplayModeChange?.('notes')}
-            className={`px-2 sm:px-2.5 py-1 rounded-lg text-xs font-bold transition-all ${
-              displayMode === 'notes'
-                ? 'bg-amber-400 text-slate-950 font-black shadow-sm'
-                : 'text-slate-300 hover:text-white'
-            }`}
+            className={`px-2 sm:px-2.5 py-1 rounded-lg text-xs font-bold transition-all ${displayMode === 'notes'
+              ? 'bg-amber-400 text-slate-950 font-black shadow-sm'
+              : 'text-slate-300 hover:text-white'
+              }`}
             title="Mostrar nombres de notas (C, D, E...)"
           >
             Nota
@@ -206,11 +202,10 @@ export function FretboardViewControls({
           <button
             type="button"
             onClick={() => onDisplayModeChange?.('degrees')}
-            className={`px-2 sm:px-2.5 py-1 rounded-lg text-xs font-bold transition-all ${
-              displayMode === 'degrees' || displayMode === 'intervals'
-                ? 'bg-amber-400 text-slate-950 font-black shadow-sm'
-                : 'text-slate-300 hover:text-white'
-            }`}
+            className={`px-2 sm:px-2.5 py-1 rounded-lg text-xs font-bold transition-all ${displayMode === 'degrees' || displayMode === 'intervals'
+              ? 'bg-amber-400 text-slate-950 font-black shadow-sm'
+              : 'text-slate-300 hover:text-white'
+              }`}
             title="Mostrar grados armónicos (R, 3, 5...)"
           >
             Grado
@@ -218,11 +213,10 @@ export function FretboardViewControls({
           <button
             type="button"
             onClick={() => onDisplayModeChange?.('fingers')}
-            className={`px-2 sm:px-2.5 py-1 rounded-lg text-xs font-bold transition-all ${
-              displayMode === 'fingers'
-                ? 'bg-amber-400 text-slate-950 font-black shadow-sm'
-                : 'text-slate-300 hover:text-white'
-            }`}
+            className={`px-2 sm:px-2.5 py-1 rounded-lg text-xs font-bold transition-all ${displayMode === 'fingers'
+              ? 'bg-amber-400 text-slate-950 font-black shadow-sm'
+              : 'text-slate-300 hover:text-white'
+              }`}
             title="Mostrar digitación de dedos (1, 2, 3, 4)"
           >
             Dedo
@@ -236,11 +230,10 @@ export function FretboardViewControls({
               <button
                 type="button"
                 onClick={onToggleEditing}
-                className={`px-2 py-1 rounded-xl text-xs font-bold border transition-all flex items-center gap-1 ${
-                  isEditingVoicing
-                    ? 'bg-amber-400 text-slate-950 border-amber-300 font-black ring-2 ring-amber-400/40 shadow-sm'
-                    : 'bg-slate-900 hover:bg-slate-800 text-slate-200 border-slate-800'
-                }`}
+                className={`px-2 py-1 rounded-xl text-xs font-bold border transition-all flex items-center gap-1 ${isEditingVoicing
+                  ? 'bg-amber-400 text-slate-950 border-amber-300 font-black ring-2 ring-amber-400/40 shadow-sm'
+                  : 'bg-slate-900 hover:bg-slate-800 text-slate-200 border-slate-800'
+                  }`}
                 title={isEditingVoicing ? 'Salir del editor del mástil' : 'Editar notas directamente en el mástil'}
               >
                 <Pencil className="w-3 h-3" />
@@ -264,11 +257,10 @@ export function FretboardViewControls({
             <button
               type="button"
               onClick={onToggleViewMode}
-              className={`px-2 py-1 rounded-xl text-xs font-bold transition-all border ${
-                viewMode === 'fit'
-                  ? 'bg-slate-800 text-white border-slate-700'
-                  : 'bg-slate-900 text-slate-300 border-slate-800 hover:bg-slate-800'
-              }`}
+              className={`px-2 py-1 rounded-xl text-xs font-bold transition-all border ${viewMode === 'fit'
+                ? 'bg-slate-800 text-white border-slate-700'
+                : 'bg-slate-900 text-slate-300 border-slate-800 hover:bg-slate-800'
+                }`}
               title={viewMode === 'fit' ? 'Cambiar a modo Scroll horizontal' : 'Cambiar a modo Ajustado a pantalla'}
             >
               {viewMode === 'fit' ? '↔️ Ajustado' : '🔍 Scroll'}
@@ -301,11 +293,10 @@ export function FretboardViewControls({
                 key={f}
                 type="button"
                 onClick={() => onVisibleFretsChange(f)}
-                className={`px-2 py-0.5 rounded-lg font-mono text-[11px] font-bold transition-all ${
-                  visibleFrets === f
-                    ? 'bg-cyan-500 text-slate-950 font-black shadow-sm'
-                    : 'text-slate-400 hover:text-white'
-                }`}
+                className={`px-2 py-0.5 rounded-lg font-mono text-[11px] font-bold transition-all ${visibleFrets === f
+                  ? 'bg-cyan-500 text-slate-950 font-black shadow-sm'
+                  : 'text-slate-400 hover:text-white'
+                  }`}
               >
                 {f}
               </button>
@@ -329,11 +320,10 @@ export function FretboardViewControls({
               <button
                 type="button"
                 onClick={onToggleEditing}
-                className={`px-2.5 py-1 rounded-xl text-xs font-bold border transition-all flex items-center gap-1 ${
-                  isEditingVoicing
-                    ? 'bg-amber-400 text-slate-950 border-amber-300 font-black ring-2 ring-amber-400/40 shadow-sm'
-                    : 'bg-slate-900 hover:bg-slate-800 text-slate-300 border-slate-800'
-                }`}
+                className={`px-2.5 py-1 rounded-xl text-xs font-bold border transition-all flex items-center gap-1 ${isEditingVoicing
+                  ? 'bg-amber-400 text-slate-950 border-amber-300 font-black ring-2 ring-amber-400/40 shadow-sm'
+                  : 'bg-slate-900 hover:bg-slate-800 text-slate-300 border-slate-800'
+                  }`}
                 title={isEditingVoicing ? 'Salir del editor' : resolvedEditLabel}
               >
                 <Pencil className="w-3 h-3" />
@@ -357,11 +347,10 @@ export function FretboardViewControls({
             <button
               type="button"
               onClick={onToggleViewMode}
-              className={`px-2.5 py-1 rounded-xl text-xs font-bold transition-all border ${
-                viewMode === 'fit'
-                  ? 'bg-slate-800 text-white border-slate-700'
-                  : 'bg-slate-900 text-slate-300 border-slate-800 hover:bg-slate-800'
-              }`}
+              className={`px-2.5 py-1 rounded-xl text-xs font-bold transition-all border ${viewMode === 'fit'
+                ? 'bg-slate-800 text-white border-slate-700'
+                : 'bg-slate-900 text-slate-300 border-slate-800 hover:bg-slate-800'
+                }`}
               title={viewMode === 'fit' ? 'Cambiar a modo Scroll horizontal' : 'Cambiar a modo Ajustado a pantalla'}
             >
               {viewMode === 'fit' ? '↔️ Ajustado' : '🔍 Scroll'}
@@ -693,7 +682,7 @@ export const InteractiveFretboard: React.FC<InteractiveFretboardProps> = ({
         if (orientation && orientation.unlock) {
           try {
             orientation.unlock();
-          } catch (e) {}
+          } catch (e) { }
         }
       }
     };
@@ -831,9 +820,8 @@ export const InteractiveFretboard: React.FC<InteractiveFretboardProps> = ({
     return fretFocusRange ? fretFocusRange[1] : 0;
   }, [visibleNotes, fretFocusRange]);
 
-  const visibleNotesSignature = `${minActiveFret}_${maxActiveFret}_${visibleNotes.length}_${
-    fretFocusRange?.[0] ?? ''
-  }_${fretFocusRange?.[1] ?? ''}`;
+  const visibleNotesSignature = `${minActiveFret}_${maxActiveFret}_${visibleNotes.length}_${fretFocusRange?.[0] ?? ''
+    }_${fretFocusRange?.[1] ?? ''}`;
 
   // Tarea 2: Auto-desplazamiento inteligente hacia los trastes de la caja/patrón activo
   const scrollToActiveFrets = useCallback(
@@ -953,11 +941,10 @@ export const InteractiveFretboard: React.FC<InteractiveFretboardProps> = ({
           onMouseLeave={() => {
             if (activeItem) setHoveredNote(null);
           }}
-          className={`relative h-full flex items-center justify-center cursor-pointer group select-none ${
-            fIdx === 0
-              ? 'bg-slate-950/60 border-r-[4px] border-r-slate-400/90'
-              : 'border-r border-r-slate-400/40'
-          } ${isInFocusedBox ? 'bg-amber-400/[0.07]' : ''}`}
+          className={`relative h-full flex items-center justify-center cursor-pointer group select-none ${fIdx === 0
+            ? 'bg-slate-950/60 border-r-[4px] border-r-slate-400/90'
+            : 'border-r border-r-slate-400/40'
+            } ${isInFocusedBox ? 'bg-amber-400/[0.07]' : ''}`}
         >
           {/* Punto marcador de traste (inlay) */}
           {(showSingleInlay || showDoubleInlay) && (
@@ -1013,26 +1000,25 @@ export const InteractiveFretboard: React.FC<InteractiveFretboardProps> = ({
 
   return (
     <div
-      className={`transition-all duration-200 ${
-        isFullscreen
-          ? isForceLandscapeCSS
-            ? 'fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[100vh] h-[100vw] rotate-90 z-50 bg-[#121217] flex flex-col justify-between overflow-hidden select-none'
-            : 'fixed inset-0 z-50 bg-[#121217] flex flex-col justify-between overflow-hidden w-screen h-screen select-none'
-          : 'w-full max-w-full rounded-2xl overflow-hidden border border-slate-800 shadow-2xl bg-[#1e1e24] my-0.5 min-w-0 flex flex-col'
-      }`}
+      className={`transition-all duration-200 ${isFullscreen
+        ? isForceLandscapeCSS
+          ? 'fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[100vh] h-[100vw] rotate-90 z-50 bg-[#121217] flex flex-col justify-between overflow-hidden select-none'
+          : 'fixed inset-0 z-50 bg-[#121217] flex flex-col justify-between overflow-hidden w-screen h-screen select-none'
+        : 'w-full max-w-full rounded-2xl overflow-hidden border border-slate-800 shadow-2xl bg-[#1e1e24] my-0.5 min-w-0 flex flex-col'
+        }`}
       style={
         isFullscreen
           ? isForceLandscapeCSS
             ? {
-                position: 'fixed',
-                top: '50%',
-                left: '50%',
-                width: '100vh',
-                height: '100vw',
-                transform: 'translate(-50%, -50%) rotate(90deg)',
-                transformOrigin: 'center center',
-                zIndex: 9999,
-              }
+              position: 'fixed',
+              top: '50%',
+              left: '50%',
+              width: '100vh',
+              height: '100vw',
+              transform: 'translate(-50%, -50%) rotate(90deg)',
+              transformOrigin: 'center center',
+              zIndex: 9999,
+            }
             : { height: '100dvh' }
           : undefined
       }
@@ -1048,11 +1034,10 @@ export const InteractiveFretboard: React.FC<InteractiveFretboardProps> = ({
                   key={mode}
                   type="button"
                   onClick={() => onDisplayModeChange?.(mode)}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-bold capitalize transition-all ${
-                    displayMode === mode || (mode === 'degrees' && displayMode === 'intervals')
-                      ? 'bg-amber-400 text-slate-950 font-black shadow-sm scale-[1.02]'
-                      : 'text-slate-300 hover:text-white'
-                  }`}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-bold capitalize transition-all ${displayMode === mode || (mode === 'degrees' && displayMode === 'intervals')
+                    ? 'bg-amber-400 text-slate-950 font-black shadow-sm scale-[1.02]'
+                    : 'text-slate-300 hover:text-white'
+                    }`}
                 >
                   {mode === 'notes' ? 'Nota' : mode === 'degrees' ? 'Grado' : 'Dedo'}
                 </button>
@@ -1065,11 +1050,10 @@ export const InteractiveFretboard: React.FC<InteractiveFretboardProps> = ({
                 <button
                   type="button"
                   onClick={togglePlayLoop}
-                  className={`px-3 py-1 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-all ${
-                    isLooping
-                      ? 'bg-amber-400 text-slate-950 font-black animate-pulse'
-                      : 'bg-emerald-600 hover:bg-emerald-500 text-white'
-                  }`}
+                  className={`px-3 py-1 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-all ${isLooping
+                    ? 'bg-amber-400 text-slate-950 font-black animate-pulse'
+                    : 'bg-emerald-600 hover:bg-emerald-500 text-white'
+                    }`}
                 >
                   <span>{isLooping ? '⏹ Stop' : '▶ Loop'}</span>
                 </button>
@@ -1121,11 +1105,10 @@ export const InteractiveFretboard: React.FC<InteractiveFretboardProps> = ({
                   key={fretCount}
                   type="button"
                   onClick={() => setVisibleFrets(fretCount)}
-                  className={`px-2.5 py-1 rounded-lg text-xs font-mono font-bold transition-all ${
-                    visibleFrets === fretCount
-                      ? 'bg-cyan-500 text-slate-950 font-black shadow-sm'
-                      : 'text-slate-400 hover:text-white'
-                  }`}
+                  className={`px-2.5 py-1 rounded-lg text-xs font-mono font-bold transition-all ${visibleFrets === fretCount
+                    ? 'bg-cyan-500 text-slate-950 font-black shadow-sm'
+                    : 'text-slate-400 hover:text-white'
+                    }`}
                 >
                   {fretCount}
                 </button>
@@ -1200,8 +1183,8 @@ export const InteractiveFretboard: React.FC<InteractiveFretboardProps> = ({
                       ? 'RASGUEO'
                       : 'ARPEGIO'
                     : scaleLoopType === 'asc'
-                    ? 'ASC'
-                    : 'IDA Y VUELTA'}{' '}
+                      ? 'ASC'
+                      : 'IDA Y VUELTA'}{' '}
                   ({bpm} BPM)
                 </span>
               )}
@@ -1271,15 +1254,13 @@ export const InteractiveFretboard: React.FC<InteractiveFretboardProps> = ({
       {/* Área principal: En scroll alinea al inicio (justify-start / items-start) para Traste 0 sin recortes */}
       <main
         ref={containerRef}
-        className={`w-full flex-1 flex flex-col py-1.5 px-2 sm:px-4 overflow-x-auto overflow-y-hidden select-none ${
-          viewMode === 'scroll' ? 'items-start justify-start' : 'items-center justify-center'
-        }`}
+        className={`w-full flex-1 flex flex-col py-1.5 px-2 sm:px-4 overflow-x-auto overflow-y-hidden select-none ${viewMode === 'scroll' ? 'items-start justify-start' : 'items-center justify-center'
+          }`}
       >
         {/* Contenedor del mástil con altura incrementada y ancho dinámico amplio */}
         <div
-          className={`h-[255px] sm:h-[275px] flex flex-col justify-between bg-[#221c19] rounded-2xl border border-amber-950/50 p-2.5 sm:p-3 shadow-2xl shrink-0 ${
-            viewMode === 'scroll' ? 'w-max min-w-full' : 'w-full max-w-[1300px]'
-          }`}
+          className={`h-[255px] sm:h-[275px] flex flex-col justify-between bg-[#221c19] rounded-2xl border border-amber-950/50 p-2.5 sm:p-3 shadow-2xl shrink-0 ${viewMode === 'scroll' ? 'w-max min-w-full' : 'w-full max-w-[1300px]'
+            }`}
         >
           {/* Grid de las 6 cuerdas con mayor altura y separación */}
           <div className="w-full flex-1 flex flex-col justify-between py-1">
@@ -1314,11 +1295,10 @@ export const InteractiveFretboard: React.FC<InteractiveFretboardProps> = ({
             {Array.from({ length: totalFrets }, (_, i) => i + 1).map((fret) => (
               <span
                 key={fret}
-                className={`${
-                  [3, 5, 7, 9, 12, 15, 17, 19, 21, 24].includes(fret)
-                    ? 'text-cyan-400 font-extrabold'
-                    : 'opacity-40'
-                }`}
+                className={`${[3, 5, 7, 9, 12, 15, 17, 19, 21, 24].includes(fret)
+                  ? 'text-cyan-400 font-extrabold'
+                  : 'opacity-40'
+                  }`}
               >
                 {fret}
               </span>

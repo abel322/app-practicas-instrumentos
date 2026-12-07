@@ -1024,6 +1024,32 @@ const DEGREE_MAPPING: Record<string, { semitoneOffset: number; chordKey: ChordKe
   'VIIm7': { semitoneOffset: 11, chordKey: 'm7', name: 'Séptimo Menor 7 (Intercambio Lidio)' },
 };
 
+const BORROWED_DEGREE_SET = new Set([
+  'iv',
+  'iv7',
+  'ivm7',
+  'IVm7',
+  'IV7',
+  'vm7',
+  'Vm7',
+  'v',
+  'II7',
+  'IImaj7',
+  'iim7b5',
+  'IIm7b5',
+  'viim7',
+  'VIIm7',
+]);
+
+export function isBorrowedDegreeLabel(degreeLabel: string): boolean {
+  const trimmed = (degreeLabel || '').trim();
+  return (
+    trimmed.startsWith('♭') ||
+    trimmed.startsWith('b') ||
+    BORROWED_DEGREE_SET.has(trimmed)
+  );
+}
+
 export function parseDegreeLabelToStep(
   degreeLabel: string,
   bars: number = 2,
@@ -1036,6 +1062,7 @@ export function parseDegreeLabelToStep(
     name: `Grado ${degreeLabel}`,
   };
   const normalizedScale = normalizeScaleId(scaleOrResourceId);
+  const borrowedFlag = Boolean(isBorrowed || isBorrowedDegreeLabel(degreeLabel));
   return {
     roman: degreeLabel,
     name: mapped.name,
@@ -1044,7 +1071,7 @@ export function parseDegreeLabelToStep(
     bars: bars || 2,
     scaleId: normalizedScale,
     assignedImprovResourceId: normalizedScale,
-    ...(isBorrowed ? { isBorrowed: true } : {}),
+    ...(borrowedFlag ? { isBorrowed: true } : {}),
   };
 }
 
@@ -1110,7 +1137,18 @@ export function resolveProgressionChords(
 
   return progression.steps.map((step) => {
     const chordRootIdx = (rootIdx + step.semitoneOffset) % 12;
-    const chordRoot = getCleanNoteNameForTonality(chordRootIdx, cleanKeyRoot);
+    const isFlatDegree = step.roman.startsWith('♭') || step.roman.startsWith('b');
+    const spellingMode = /^(♭|b)II/i.test(step.roman)
+      ? 'phrygian'
+      : isFlatDegree
+      ? 'aeolian'
+      : 'ionian';
+    const chordRoot = getCleanNoteNameForTonality(
+      chordRootIdx,
+      cleanKeyRoot,
+      spellingMode,
+      isFlatDegree ? 'b' : undefined
+    );
     const chordDef = CHORDS_CATALOG[step.chordKey];
     const fullChordLabel = `${chordRoot}${step.chordKey === 'major'
         ? ''

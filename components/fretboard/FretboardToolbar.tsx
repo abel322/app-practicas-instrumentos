@@ -28,6 +28,7 @@ import {
   Music2,
   Pencil,
   Trash2,
+  X,
 } from 'lucide-react';
 
 export type StudyMode = 'chords' | 'scales' | 'progressions';
@@ -76,6 +77,7 @@ interface FretboardToolbarProps {
   onOpenCreateModal?: () => void;
   onEditProgression?: (progression: ProgressionDef) => void;
   onDeleteProgression?: (progression: ProgressionDef) => void;
+  onRemoveProgressionStep?: (stepIndex: number) => void;
   stepScaleOverrides?: Record<number, string>;
 }
 
@@ -104,6 +106,7 @@ export const FretboardToolbar: React.FC<FretboardToolbarProps> = ({
   onOpenCreateModal,
   onEditProgression,
   onDeleteProgression,
+  onRemoveProgressionStep,
   stepScaleOverrides,
 }) => {
   const currentProgression =
@@ -403,31 +406,57 @@ export const FretboardToolbar: React.FC<FretboardToolbarProps> = ({
                 const effectiveScaleId =
                   stepScaleOverrides?.[idx] ?? step.scaleId ?? step.assignedImprovResourceId;
                 const scaleShortLabel = getImprovResourceShortLabel(effectiveScaleId);
+                const canRemoveSteps =
+                  resolvedSteps.length > 1 && Boolean(onRemoveProgressionStep);
+                const showRemoveBtn =
+                  canRemoveSteps &&
+                  (isActive || Boolean(step.isBorrowed) || isCurrentCustom);
+
                 return (
-                  <button
+                  <div
                     key={`${step.roman}_${idx}`}
-                    type="button"
-                    onClick={() => onSelectProgressionStep?.(idx)}
-                    className={`px-2.5 py-1 rounded-lg border text-center shrink-0 transition-all cursor-pointer flex flex-col items-center justify-center ${
-                      isActive
-                        ? 'bg-[#0891b2]/15 border-[#0891b2]/50 shadow-sm ring-1 ring-[#0891b2]/40 dark:bg-cyan-500/20 dark:border-cyan-400'
-                        : 'bg-slate-50 hover:bg-slate-100 dark:bg-slate-950/60 dark:hover:bg-slate-900 border-slate-300/80 dark:border-slate-800'
-                    }`}
+                    className="relative shrink-0 flex items-center"
                   >
-                    <div className="flex items-center gap-1">
-                      <span className="text-xs font-mono font-black text-amber-600 dark:text-amber-400">
-                        {step.fullChordLabel}
-                      </span>
-                      <span className="text-[11px] font-mono font-bold text-[#0891b2] dark:text-cyan-300">
-                        {step.roman}
-                      </span>
-                    </div>
-                    {scaleShortLabel && (
-                      <span className="text-[9px] font-bold text-[#0891b2] dark:text-cyan-300/90 leading-tight truncate max-w-[84px]">
-                        {scaleShortLabel}
-                      </span>
+                    <button
+                      type="button"
+                      onClick={() => onSelectProgressionStep?.(idx)}
+                      className={`py-1 rounded-lg border text-center transition-all cursor-pointer flex flex-col items-center justify-center ${
+                        showRemoveBtn ? 'pl-2.5 pr-6' : 'px-2.5'
+                      } ${
+                        isActive
+                          ? 'bg-[#0891b2]/15 border-[#0891b2]/50 shadow-sm ring-1 ring-[#0891b2]/40 dark:bg-cyan-500/20 dark:border-cyan-400'
+                          : 'bg-slate-50 hover:bg-slate-100 dark:bg-slate-950/60 dark:hover:bg-slate-900 border-slate-300/80 dark:border-slate-800'
+                      }`}
+                    >
+                      <div className="flex items-center gap-1">
+                        <span className="text-xs font-mono font-black text-amber-600 dark:text-amber-400">
+                          {step.fullChordLabel}
+                        </span>
+                        <span className="text-[11px] font-mono font-bold text-[#0891b2] dark:text-cyan-300">
+                          {step.roman}
+                        </span>
+                      </div>
+                      {scaleShortLabel && (
+                        <span className="text-[9px] font-bold text-[#0891b2] dark:text-cyan-300/90 leading-tight truncate max-w-[84px]">
+                          {scaleShortLabel}
+                        </span>
+                      )}
+                    </button>
+                    {showRemoveBtn && (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onRemoveProgressionStep?.(idx);
+                        }}
+                        className="absolute top-1 right-1 w-4 h-4 rounded-full bg-rose-500/20 hover:bg-rose-500 text-rose-500 hover:text-white dark:text-rose-300 flex items-center justify-center transition-colors active:scale-90"
+                        title="Quitar acorde de la progresión"
+                        aria-label={`Quitar ${step.fullChordLabel} de la progresión`}
+                      >
+                        <X className="w-2.5 h-2.5 stroke-[3]" />
+                      </button>
                     )}
-                  </button>
+                  </div>
                 );
               })}
             </div>
