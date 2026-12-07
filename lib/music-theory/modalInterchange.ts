@@ -518,3 +518,55 @@ export function findBorrowedChordById(
   }
   return null;
 }
+
+const BORROWED_DEGREE_ALIASES: Record<string, string> = {
+  iv: 'ivm7',
+  iv7: 'ivm7',
+  '♭vi': '♭vimaj7',
+  '♭vii': '♭vii7',
+  '♭iii': '♭iiimaj7',
+  '♭ii': '♭iimaj7',
+  v: 'vm7',
+};
+
+/**
+ * Busca un acorde prestado y su grupo modal paralelo a partir de su etiqueta de grado romano.
+ */
+export function findBorrowedChordByDegree(
+  degreeLabel: string,
+  tonalityRoot: string
+): { chord: BorrowedChordInfo; group: ModalInterchangeGroup } | null {
+  const normalizeDegree = (d: string) =>
+    (d || '')
+      .trim()
+      .replace(/^b/, '♭')
+      .replace(/♯/g, '#')
+      .toLowerCase();
+
+  const target = normalizeDegree(degreeLabel);
+  if (!target) return null;
+
+  const groups = getModalInterchangeChords(tonalityRoot);
+  for (const group of groups) {
+    const found = group.chords.find(
+      (c) =>
+        normalizeDegree(c.degreeLabel) === target ||
+        normalizeDegree(c.degreeDisplay) === target
+    );
+    if (found) return { chord: found, group };
+  }
+
+  const aliasTarget = BORROWED_DEGREE_ALIASES[target];
+  if (aliasTarget) {
+    for (const group of groups) {
+      const found = group.chords.find(
+        (c) =>
+          normalizeDegree(c.degreeLabel) === aliasTarget ||
+          normalizeDegree(c.degreeDisplay) === aliasTarget
+      );
+      if (found) return { chord: found, group };
+    }
+  }
+
+  return null;
+}

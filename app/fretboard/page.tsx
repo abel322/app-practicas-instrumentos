@@ -3168,9 +3168,13 @@ export default function FretboardPage() {
           rootNote={cleanRootNote}
           scaleKey={scaleKey}
           selectedProgressionId={selectedProgressionId}
-          currentProgressionStepIndex={currentProgressionStepIndex}
+          currentProgressionStepIndex={safeCurrentStepIndex}
           cagedChord={activeCagedChord}
           cagedBoxName={CAGED_BOX_DEFINITIONS.find((b) => b.id === activeCagedBoxId)?.name}
+          activeProgression={activeProgression}
+          previewBorrowedChord={previewBorrowedChord}
+          activeScaleName={currentImprovGuide?.primaryMode.name}
+          activeScaleId={activeStepResourceId}
         />
 
         {/* Modal Creador / Editor de Progresiones con Grados Táctiles */}
