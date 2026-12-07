@@ -40,7 +40,7 @@ export function ChordEditToolbar({
 
         {isCustom && (
           <span className="px-2 py-0.5 rounded-md bg-cyan-500/20 text-cyan-300 border border-cyan-500/40 font-mono text-[10px] font-bold">
-            Personalizado en BD
+            Voicing Personalizado
           </span>
         )}
 
@@ -49,11 +49,11 @@ export function ChordEditToolbar({
             type="button"
             onClick={onResetFactory}
             disabled={isSaving}
-            className="px-2.5 py-1.5 bg-rose-950/60 hover:bg-rose-900/80 text-rose-300 border border-rose-800/60 font-bold rounded-xl flex items-center gap-1 transition-all active:scale-95 text-[11px]"
-            title="Descartar cambios guardados en BD y volver al preset original"
+            className="px-2.5 py-1.5 bg-rose-950/60 hover:bg-rose-900/80 text-rose-300 border border-rose-800/60 font-bold rounded-xl flex items-center gap-1 transition-all active:scale-95 text-[11px] cursor-pointer"
+            title="Descartar cambios guardados y volver al preset original"
           >
             <RotateCcw className="w-3.5 h-3.5" />
-            <span>Restablecer Voicing por Defecto</span>
+            <span>Restaurar Original</span>
           </button>
         )}
       </div>
@@ -76,11 +76,11 @@ export function ChordEditToolbar({
               type="button"
               onClick={onResetFactory}
               disabled={isSaving}
-              className="px-2.5 py-1.5 bg-rose-950/60 hover:bg-rose-900/80 text-rose-300 border border-rose-800/60 font-bold rounded-xl flex items-center gap-1 transition-all active:scale-95 text-[11px]"
-              title="Descartar cambios guardados en BD y volver al preset original"
+              className="px-2.5 py-1.5 bg-rose-950/60 hover:bg-rose-900/80 text-rose-300 border border-rose-800/60 font-bold rounded-xl flex items-center gap-1 transition-all active:scale-95 text-[11px] cursor-pointer"
+              title="Descartar cambios guardados y volver al preset original"
             >
               <RotateCcw className="w-3.5 h-3.5" />
-              <span>Restablecer Voicing por Defecto</span>
+              <span>Restaurar Original</span>
             </button>
           )}
         </div>

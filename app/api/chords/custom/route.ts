@@ -13,9 +13,24 @@ export async function GET(req: Request) {
   try {
     const { searchParams } = new URL(req.url);
     const instrument = normalizeInstrument(searchParams.get('instrument'));
+    const voicingKey = searchParams.get('voicingKey');
     const root = searchParams.get('root');
     const chordType = searchParams.get('chordType');
     const shape = searchParams.get('shape');
+
+    if (voicingKey) {
+      const customVoicing = await prisma.customChordVoicing.findUnique({
+        where: {
+          chord_unique_identifier: {
+            instrument,
+            root: 'vk',
+            chordType: 'v1',
+            shape: voicingKey,
+          },
+        },
+      });
+      return NextResponse.json({ voicing: customVoicing });
+    }
 
     if (root && chordType && shape) {
       const customVoicing = await prisma.customChordVoicing.findUnique({
@@ -39,8 +54,33 @@ export async function GET(req: Request) {
 export async function POST(req: Request) {
   try {
     const body = await req.json();
-    const { instrument: rawInstrument, root, chordType, shape, frets } = body;
+    const { voicingKey, instrument: rawInstrument, root, chordType, shape, frets } = body;
     const instrument = normalizeInstrument(rawInstrument);
+
+    if (typeof voicingKey === 'string' && voicingKey.trim() && Array.isArray(frets) && frets.length > 0) {
+      const savedVoicing = await prisma.customChordVoicing.upsert({
+        where: {
+          chord_unique_identifier: {
+            instrument,
+            root: 'vk',
+            chordType: 'v1',
+            shape: voicingKey.trim(),
+          },
+        },
+        update: {
+          fretsJson: frets,
+        },
+        create: {
+          instrument,
+          root: 'vk',
+          chordType: 'v1',
+          shape: voicingKey.trim(),
+          fretsJson: frets,
+        },
+      });
+
+      return NextResponse.json({ success: true, savedVoicing });
+    }
 
     if (!root || !chordType || !shape || !frets) {
       return NextResponse.json({ error: 'Faltan parámetros del acorde' }, { status: 400 });
@@ -78,20 +118,32 @@ export async function DELETE(req: Request) {
   try {
     const { searchParams } = new URL(req.url);
     let instrument = normalizeInstrument(searchParams.get('instrument'));
+    let voicingKey = searchParams.get('voicingKey');
     let root = searchParams.get('root');
     let chordType = searchParams.get('chordType');
     let shape = searchParams.get('shape');
 
-    if (!root || !chordType || !shape) {
+    if (!voicingKey && (!root || !chordType || !shape)) {
       try {
         const body = await req.json();
         if (body.instrument) instrument = normalizeInstrument(body.instrument);
+        if (body.voicingKey) voicingKey = body.voicingKey;
         if (body.root) root = body.root;
         if (body.chordType) chordType = body.chordType;
         if (body.shape) shape = body.shape;
       } catch {
         // ignore if not json body
       }
+    }
+
+    if (voicingKey) {
+      await prisma.customChordVoicing.deleteMany({
+        where: {
+          instrument,
+          shape: voicingKey,
+        },
+      });
+      return NextResponse.json({ success: true, message: 'Voicing restablecido en base de datos' });
     }
 
     if (root && chordType && shape) {

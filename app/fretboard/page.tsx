@@ -107,6 +107,27 @@ const FRET_EDITS_STORAGE_KEY = 'fretboard_custom_neck_edits_v1';
 const CUSTOM_PROGS_CACHE_KEY = 'fretboard_custom_progressions_v1';
 const LAST_STATE_STORAGE_KEY = 'fretboard_last_state_v1';
 const STEP_CONFIGS_STORAGE_KEY = 'fretboard_progression_step_configs_v1';
+const CUSTOM_VOICINGS_STORAGE_KEY = 'fretboard_custom_voicings_v1';
+
+function getVoicingKey(params: {
+  instrument: string;
+  key: string;
+  mode: string;
+  cagedZone: string;
+  degreeIndex: number;
+  family: string;
+  tension: string | null;
+}): string {
+  const normInst =
+    params.instrument === 'guitar_6'
+      ? 'guitar_6c'
+      : params.instrument === 'bass_4'
+      ? 'bass_4c'
+      : params.instrument === 'bass_5'
+      ? 'bass_5c'
+      : params.instrument;
+  return `${normInst}|${params.key}|${params.mode}|${params.cagedZone}|${params.degreeIndex}|${params.family}|${params.tension || 'none'}`;
+}
 const FIVE_BOX_SCALE_IDS = new Set([
   'minor_pentatonic',
   'major_pentatonic',
@@ -155,14 +176,12 @@ export default function FretboardPage() {
   const [activeExtensionFamily, setActiveExtensionFamily] = useState<ChordExtensionFamily>('triad');
   const [activeVariationId, setActiveVariationId] = useState<string | null>(null);
 
-  // Estado Modo Editor Visual y Persistencia de Acordes en PostgreSQL
+  // Estado Modo Editor Visual y Persistencia de Acordes en PostgreSQL + localStorage
   const [isChordEditorActive, setIsChordEditorActive] = useState<boolean>(false);
   const [customChordNotes, setCustomChordNotes] = useState<ChordNotePayload[] | null>(null);
-  const [isCustomChordFromDb, setIsCustomChordFromDb] = useState<boolean>(false);
   const [isSavingChordDb, setIsSavingChordDb] = useState<boolean>(false);
   const [customVoicingsMap, setCustomVoicingsMap] = useState<Record<string, ChordNotePayload[]>>({});
-  const customVoicingsMapRef = useRef(customVoicingsMap);
-  customVoicingsMapRef.current = customVoicingsMap;
+  const hasHydratedCustomVoicingsRef = useRef(false);
 
   // Estado Modo 2: Escalas y Sistema Dual (CAGED vs 3NPS)
   const [scaleKey, setScaleKey] = useState<ScaleKey>('major');
@@ -197,6 +216,9 @@ export default function FretboardPage() {
         ...prev,
         [studyMode]: cleaned,
       }));
+      if (studyMode === 'chords') {
+        setCustomChordNotes(null);
+      }
     },
     [studyMode, tonalityMode, scaleKey]
   );
@@ -221,7 +243,10 @@ export default function FretboardPage() {
   const [currentProgressionStepIndex, setCurrentProgressionStepIndex] = useState<number>(0);
   const [bpm, setBpm] = useState<number>(85);
   const [customProgressions, setCustomProgressions] = useState<ProgressionDef[]>([]);
-  const [progressionToast, setProgressionToast] = useState<string | null>(null);
+  const [progressionToast, setProgressionToast] = useState<{
+    message: string;
+    tone: 'cyan' | 'emerald' | 'amber';
+  } | null>(null);
   const hasHydratedCustomProgsRef = useRef(false);
   const hasHydratedLastStateRef = useRef(false);
   const pendingSavedProgIdRef = useRef<string | null>(null);
@@ -296,6 +321,27 @@ export default function FretboardPage() {
           if (typeof s.selectedBox === 'number' && s.selectedBox >= 1 && s.selectedBox <= 5) {
             setActiveCagedBoxId(s.selectedBox);
           }
+          if (typeof s.tonalityMode === 'string' && s.tonalityMode in TONALITY_MODE_LABELS) {
+            setTonalityMode(s.tonalityMode as TonalityMode);
+          }
+          if (
+            typeof s.activeChordDegreeIndex === 'number' &&
+            s.activeChordDegreeIndex >= 0 &&
+            s.activeChordDegreeIndex < 7
+          ) {
+            setActiveChordDegreeIndex(s.activeChordDegreeIndex);
+          }
+          if (
+            s.activeExtensionFamily === 'triad' ||
+            s.activeExtensionFamily === 'seventh' ||
+            s.activeExtensionFamily === 'ninth' ||
+            s.activeExtensionFamily === 'eleventh' ||
+            s.activeExtensionFamily === 'thirteenth' ||
+            s.activeExtensionFamily === 'added' ||
+            s.activeExtensionFamily === 'suspended'
+          ) {
+            setActiveExtensionFamily(s.activeExtensionFamily);
+          }
           if (typeof s.scaleKey === 'string' && s.scaleKey in SCALES_CATALOG) {
             setScaleKey(s.scaleKey as ScaleKey);
           }
@@ -334,6 +380,9 @@ export default function FretboardPage() {
           selectedProgressionId,
           selectedChordIndex: currentProgressionStepIndex,
           selectedBox: activeCagedBoxId,
+          tonalityMode,
+          activeChordDegreeIndex,
+          activeExtensionFamily,
           scaleKey,
           scaleSystem,
           activePatternId,
@@ -352,6 +401,9 @@ export default function FretboardPage() {
     selectedProgressionId,
     currentProgressionStepIndex,
     activeCagedBoxId,
+    tonalityMode,
+    activeChordDegreeIndex,
+    activeExtensionFamily,
     scaleKey,
     scaleSystem,
     activePatternId,
@@ -418,15 +470,18 @@ export default function FretboardPage() {
     }
   }, [customFretEdits]);
 
-  const showProgressionToast = useCallback((message: string) => {
-    setProgressionToast(message);
-    if (toastTimerRef.current) {
-      clearTimeout(toastTimerRef.current);
-    }
-    toastTimerRef.current = setTimeout(() => {
-      setProgressionToast(null);
-    }, 2200);
-  }, []);
+  const showProgressionToast = useCallback(
+    (message: string, tone: 'cyan' | 'emerald' | 'amber' = 'cyan') => {
+      setProgressionToast({ message, tone });
+      if (toastTimerRef.current) {
+        clearTimeout(toastTimerRef.current);
+      }
+      toastTimerRef.current = setTimeout(() => {
+        setProgressionToast(null);
+      }, 2500);
+    },
+    []
+  );
 
   const flushPendingDbSave = useCallback(() => {
     const pending = pendingDbSaveRef.current;
@@ -1151,34 +1206,59 @@ export default function FretboardPage() {
     return degreeVariations.find((v) => v.id === activeVariationId) || null;
   }, [degreeVariations, activeVariationId]);
 
-  // Helper para derivar el tipo de acorde armónico para persistencia (ej: "major", "m", "m7", "maj7", "7")
-  const getVoicingChordType = useCallback((chord?: CagedChordVoicing): string => {
-    if (!chord) return 'major';
-    const name = chord.chordName || '';
-    const root = chord.rootNote || '';
-    if (name.startsWith(root)) {
-      const suffix = name.slice(root.length).trim();
-      if (!suffix) return 'major';
-      return suffix;
-    }
-    if (chord.chordType === 'maj') return 'major';
-    if (chord.chordType === 'min') return 'm';
-    return chord.chordType || 'major';
-  }, []);
+  const activeZoneLetter =
+    CAGED_BOX_DEFINITIONS.find((b) => b.id === activeCagedBoxId)?.shapeLetter || 'C';
 
-  // Clave de extensión efectiva para variaciones
-  const effectiveChordExtensionKey = useMemo(() => {
-    const baseKey = !activeVariation ? activeExtensionFamily : activeVariation.id;
-    return tonalityMode === 'ionian' ? baseKey : `${tonalityMode}_${baseKey}`;
-  }, [activeVariation, activeExtensionFamily, tonalityMode]);
+  const activeVoicingKey = useMemo(
+    () =>
+      getVoicingKey({
+        instrument,
+        key: cleanRootNote,
+        mode: tonalityMode,
+        cagedZone: activeZoneLetter,
+        degreeIndex: activeChordDegreeIndex,
+        family: activeExtensionFamily,
+        tension: activeVariationId,
+      }),
+    [
+      instrument,
+      cleanRootNote,
+      tonalityMode,
+      activeZoneLetter,
+      activeChordDegreeIndex,
+      activeExtensionFamily,
+      activeVariationId,
+    ]
+  );
+
+  const savedCustomVoicing = customVoicingsMap[activeVoicingKey];
+  const isCustomChordFromDb = Boolean(savedCustomVoicing && savedCustomVoicing.length > 0);
 
   const activeCagedChord: CagedChordVoicing | undefined = useMemo(() => {
     const baseChord = cagedChords[activeChordDegreeIndex] || cagedChords[0];
     if (!baseChord) return undefined;
-    if (customChordNotes !== null) {
+
+    const templateChord = activeVariation
+      ? applyChordTensionVariation(
+          baseChord,
+          activeVariation,
+          cleanRootNote,
+          activeCagedBoxId,
+          instrument
+        )
+      : baseChord;
+
+    const overrideNotes =
+      isChordEditorActive && customChordNotes !== null
+        ? customChordNotes
+        : savedCustomVoicing && savedCustomVoicing.length > 0
+        ? savedCustomVoicing
+        : null;
+
+    if (overrideNotes !== null) {
       return {
-        ...baseChord,
-        notes: customChordNotes.map((n) => ({
+        ...templateChord,
+        notes: overrideNotes.map((n) => ({
           stringIndex: n.stringIndex,
           fret: n.fret,
           finger: n.finger,
@@ -1187,26 +1267,18 @@ export default function FretboardPage() {
         })),
       };
     }
-    if (activeVariation) {
-      return applyChordTensionVariation(
-        baseChord,
-        activeVariation,
-        cleanRootNote,
-        activeCagedBoxId,
-        instrument
-      );
-    }
-    return baseChord;
+
+    return templateChord;
   }, [
-    tonalityMode,
-    activeExtensionFamily,
     cagedChords,
     activeChordDegreeIndex,
-    customChordNotes,
     activeVariation,
     cleanRootNote,
     activeCagedBoxId,
     instrument,
+    isChordEditorActive,
+    customChordNotes,
+    savedCustomVoicing,
   ]);
 
   // Cálculo Teórico y Biomecánico del Sistema Dual de Escalas
@@ -1264,93 +1336,88 @@ export default function FretboardPage() {
     };
   }, [studyMode, instrument, scaleSystem, scaleKey, activePatternId]);
 
-  // Carga automática al seleccionar acorde o refrescar la página (Hydration desde PostgreSQL / Cache)
+  // Doble Hidratación Segura al montar: primero localStorage (inmediato) y luego fusión con BD
   useEffect(() => {
     let isCancelled = false;
 
-    if (studyMode !== 'chords') {
-      setCustomChordNotes(null);
-      setIsCustomChordFromDb(false);
-      return;
+    let localVoicings: Record<string, ChordNotePayload[]> = {};
+    try {
+      const raw = window.localStorage.getItem(CUSTOM_VOICINGS_STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+          Object.entries(parsed).forEach(([k, v]) => {
+            if (Array.isArray(v) && v.length > 0) {
+              localVoicings[k] = v as ChordNotePayload[];
+            }
+          });
+        }
+      }
+    } catch {
+      localVoicings = {};
     }
 
-    const baseChord = cagedChords[activeChordDegreeIndex] || cagedChords[0];
-    const selectedInstrument =
-      instrument === 'guitar_6'
-        ? 'guitar_6c'
-        : instrument === 'bass_4'
-        ? 'bass_4c'
-        : instrument === 'bass_5'
-        ? 'bass_5c'
-        : instrument;
-    const selectedRoot = baseChord?.rootNote || rootNote;
-    const selectedChordType = getVoicingChordType(baseChord);
-    const selectedCagedShape =
-      CAGED_BOX_DEFINITIONS.find((b) => b.id === activeCagedBoxId)?.shapeLetter || 'C';
+    setCustomVoicingsMap(localVoicings);
+    hasHydratedCustomVoicingsRef.current = true;
 
-    const cacheKey = `${selectedInstrument}_${selectedRoot}_${selectedChordType}_${selectedCagedShape}`;
-
-    // 1. Si ya está en la caché local en memoria, usarlo inmediatamente
-    if (customVoicingsMapRef.current[cacheKey]) {
-      setCustomChordNotes(customVoicingsMapRef.current[cacheKey]);
-      setIsCustomChordFromDb(true);
-      return;
-    }
-
-    // 2. Si no está en caché, consultar a la API de PostgreSQL
-    const fetchCustomVoicing = async () => {
+    const loadDbVoicings = async () => {
       try {
-        const res = await fetch(
-          `/api/chords/custom?instrument=${encodeURIComponent(
-            selectedInstrument
-          )}&root=${encodeURIComponent(selectedRoot)}&chordType=${encodeURIComponent(
-            selectedChordType
-          )}&shape=${encodeURIComponent(selectedCagedShape)}`
-        );
-        if (isCancelled) return;
-        if (res.ok) {
-          const data = await res.json();
+        const res = await fetch(`/api/chords/custom?instrument=${encodeURIComponent(instrument)}`);
+        if (isCancelled || !res.ok) return;
+        const data = await res.json();
+        if (isCancelled || !Array.isArray(data?.voicings)) return;
+
+        const dbVoicings: Record<string, ChordNotePayload[]> = {};
+        for (const rec of data.voicings) {
           if (
-            data.voicing &&
-            Array.isArray(data.voicing.fretsJson) &&
-            data.voicing.fretsJson.length > 0
+            rec &&
+            typeof rec.shape === 'string' &&
+            rec.shape.includes('|') &&
+            Array.isArray(rec.fretsJson) &&
+            rec.fretsJson.length > 0
           ) {
-            const frets = data.voicing.fretsJson as ChordNotePayload[];
-            setCustomChordNotes(frets);
-            setIsCustomChordFromDb(true);
-            setCustomVoicingsMap((prev) => ({ ...prev, [cacheKey]: frets }));
-            return;
+            dbVoicings[rec.shape] = rec.fretsJson as ChordNotePayload[];
           }
         }
-        // Si no existe versión personalizada en BD, mantener preset calculado
-        setCustomChordNotes(null);
-        setIsCustomChordFromDb(false);
-      } catch (e) {
-        console.warn('No se pudo verificar voicing personalizado desde BD, usando preset:', e);
-        if (!isCancelled) {
-          setCustomChordNotes(null);
-          setIsCustomChordFromDb(false);
+
+        if (Object.keys(dbVoicings).length > 0) {
+          setCustomVoicingsMap((prev) => {
+            const merged = { ...prev, ...dbVoicings };
+            try {
+              window.localStorage.setItem(CUSTOM_VOICINGS_STORAGE_KEY, JSON.stringify(merged));
+            } catch {
+              // Ignorar errores de cuota
+            }
+            return merged;
+          });
         }
+      } catch (e) {
+        console.warn('No se pudieron cargar voicings personalizados desde BD, usando caché local:', e);
       }
     };
 
-    fetchCustomVoicing();
+    void loadDbVoicings();
 
     return () => {
       isCancelled = true;
     };
-  }, [
-    studyMode,
-    instrument,
-    rootNote,
-    activeCagedBoxId,
-    activeChordDegreeIndex,
-    activeExtensionFamily,
-    tonalityMode,
-    activeVariationId,
-    cagedChords,
-    getVoicingChordType,
-  ]);
+  }, [instrument]);
+
+  useEffect(() => {
+    if (!hasHydratedCustomVoicingsRef.current) return;
+    try {
+      window.localStorage.setItem(CUSTOM_VOICINGS_STORAGE_KEY, JSON.stringify(customVoicingsMap));
+    } catch {
+      // Ignorar errores de cuota de almacenamiento
+    }
+  }, [customVoicingsMap]);
+
+  useEffect(() => {
+    if (studyMode !== 'chords') {
+      setCustomChordNotes(null);
+      setIsChordEditorActive(false);
+    }
+  }, [studyMode]);
 
   // Si se cambia de modo (ej. a acordes o progresiones), desactivar el editor de escalas
   useEffect(() => {
@@ -1629,7 +1696,7 @@ export default function FretboardPage() {
   const handleToggleChordEditor = useCallback(() => {
     setIsChordEditorActive((prev) => {
       const next = !prev;
-      if (next && customChordNotes === null && activeCagedChord) {
+      if (next && activeCagedChord) {
         setCustomChordNotes(
           activeCagedChord.notes.map((n) => ({
             stringIndex: n.stringIndex,
@@ -1639,10 +1706,12 @@ export default function FretboardPage() {
             isRoot: n.isRoot,
           }))
         );
+      } else if (!next) {
+        setCustomChordNotes(null);
       }
       return next;
     });
-  }, [customChordNotes, activeCagedChord]);
+  }, [activeCagedChord]);
 
   // Clic en traste durante la edición de acordes: añadir / ciclar dedo (1->2->3->4->eliminar)
   const handleChordFretClick = useCallback(
@@ -1747,26 +1816,10 @@ export default function FretboardPage() {
     [isChordEditorActive, activeCagedChord, config.strings, rootNote, tonalityMode, activeExtensionFamily, activeChordDegreeIndex]
   );
 
-  // Guardar acorde editado en PostgreSQL
+  // Guardar acorde editado con doble persistencia: localStorage inmediato + PostgreSQL
   const handleSaveChordToDb = useCallback(async () => {
-    const baseChord = cagedChords[activeChordDegreeIndex] || cagedChords[0];
-    if (!baseChord) return;
-
-    const selectedInstrument =
-      instrument === 'guitar_6'
-        ? 'guitar_6c'
-        : instrument === 'bass_4'
-        ? 'bass_4c'
-        : instrument === 'bass_5'
-        ? 'bass_5c'
-        : instrument;
-    const selectedRoot = baseChord?.rootNote || rootNote;
-    const selectedChordType = getVoicingChordType(baseChord);
-    const selectedCagedShape =
-      CAGED_BOX_DEFINITIONS.find((b) => b.id === activeCagedBoxId)?.shapeLetter || 'C';
-
     const notesToSave: ChordNotePayload[] = (
-      customChordNotes !== null ? customChordNotes : activeCagedChord?.notes || baseChord.notes
+      customChordNotes !== null ? customChordNotes : activeCagedChord?.notes || []
     ).map((n) => ({
       stringIndex: n.stringIndex,
       fret: n.fret,
@@ -1776,118 +1829,81 @@ export default function FretboardPage() {
     }));
 
     if (notesToSave.length === 0) {
-      alert('Debes agregar al menos una nota en el diapasón para guardar el voicing.');
+      showProgressionToast('Agrega al menos una nota en el diapasón antes de guardar', 'amber');
       return;
     }
 
+    // 1. Guardar inmediatamente en localStorage y estado local para cero pérdida al recargar
+    setCustomVoicingsMap((prev) => {
+      const nextMap = { ...prev, [activeVoicingKey]: notesToSave };
+      try {
+        window.localStorage.setItem(CUSTOM_VOICINGS_STORAGE_KEY, JSON.stringify(nextMap));
+      } catch {
+        // Ignorar errores de cuota
+      }
+      return nextMap;
+    });
+    setIsChordEditorActive(false);
+    setCustomChordNotes(null);
+
+    // 2. Persistir en PostgreSQL mediante voicingKey unificado
     setIsSavingChordDb(true);
     try {
-      const payload = {
-        instrument: selectedInstrument,
-        root: selectedRoot,
-        chordType: selectedChordType,
-        shape: selectedCagedShape,
-        frets: notesToSave,
-      };
-
       const res = await fetch('/api/chords/custom', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
+        body: JSON.stringify({
+          voicingKey: activeVoicingKey,
+          instrument,
+          frets: notesToSave,
+        }),
       });
 
       if (res.ok) {
-        const cacheKey = `${selectedInstrument}_${selectedRoot}_${selectedChordType}_${selectedCagedShape}`;
-        setCustomVoicingsMap((prev) => ({
-          ...prev,
-          [cacheKey]: notesToSave,
-        }));
-        setCustomChordNotes(notesToSave);
-        setIsCustomChordFromDb(true);
-        setIsChordEditorActive(false);
-        alert(
-          `¡Voicing de ${baseChord.chordName} (Forma ${selectedCagedShape}) guardado exitosamente en base de datos!`
-        );
+        showProgressionToast('Voicing guardado en la nube', 'emerald');
       } else {
-        const errData = await res.json().catch(() => ({}));
-        alert(errData.error || 'Error al guardar el voicing en el servidor.');
+        showProgressionToast('Guardado localmente en este dispositivo', 'amber');
       }
     } catch (err) {
-      console.error('Error al conectar con la API de acordes:', err);
-      alert('Error de conexión al intentar guardar en base de datos.');
+      console.warn('Error al guardar voicing en BD, mantenido en localStorage:', err);
+      showProgressionToast('Guardado localmente en este dispositivo', 'amber');
     } finally {
       setIsSavingChordDb(false);
     }
-  }, [
-    activeCagedChord,
-    cagedChords,
-    activeChordDegreeIndex,
-    instrument,
-    rootNote,
-    activeCagedBoxId,
-    customChordNotes,
-    getVoicingChordType,
-  ]);
+  }, [activeCagedChord, customChordNotes, activeVoicingKey, instrument, showProgressionToast]);
 
-  // Restablecer acorde eliminando el registro de PostgreSQL
+  // Restaurar acorde eliminando la clave de localStorage y PostgreSQL
   const handleResetChordDb = useCallback(async () => {
-    const baseChord = cagedChords[activeChordDegreeIndex] || cagedChords[0];
-    if (!baseChord) return;
+    setCustomVoicingsMap((prev) => {
+      const nextMap = { ...prev };
+      delete nextMap[activeVoicingKey];
+      try {
+        window.localStorage.setItem(CUSTOM_VOICINGS_STORAGE_KEY, JSON.stringify(nextMap));
+      } catch {
+        // Ignorar
+      }
+      return nextMap;
+    });
 
-    const selectedInstrument =
-      instrument === 'guitar_6'
-        ? 'guitar_6c'
-        : instrument === 'bass_4'
-        ? 'bass_4c'
-        : instrument === 'bass_5'
-        ? 'bass_5c'
-        : instrument;
-    const selectedRoot = baseChord?.rootNote || rootNote;
-    const selectedChordType = getVoicingChordType(baseChord);
-    const selectedCagedShape =
-      CAGED_BOX_DEFINITIONS.find((b) => b.id === activeCagedBoxId)?.shapeLetter || 'C';
+    setCustomChordNotes(null);
+    setIsChordEditorActive(false);
 
+    setIsSavingChordDb(true);
     try {
-      setIsSavingChordDb(true);
-      const res = await fetch(
+      await fetch(
         `/api/chords/custom?instrument=${encodeURIComponent(
-          selectedInstrument
-        )}&root=${encodeURIComponent(selectedRoot)}&chordType=${encodeURIComponent(
-          selectedChordType
-        )}&shape=${encodeURIComponent(selectedCagedShape)}`,
+          instrument
+        )}&voicingKey=${encodeURIComponent(activeVoicingKey)}`,
         { method: 'DELETE' }
       );
-
-      const cacheKey = `${selectedInstrument}_${selectedRoot}_${selectedChordType}_${selectedCagedShape}`;
-      setCustomVoicingsMap((prev) => {
-        const next = { ...prev };
-        delete next[cacheKey];
-        return next;
-      });
-
-      setCustomChordNotes(null);
-      setIsCustomChordFromDb(false);
-      setIsChordEditorActive(false);
-
-      if (res.ok) {
-        alert(
-          `Voicing de ${baseChord.chordName} (Forma ${selectedCagedShape}) restablecido al preset por defecto.`
-        );
-      }
+      showProgressionToast('Voicing original restaurado', 'cyan');
     } catch (err) {
-      console.error('Error al restablecer voicing:', err);
-      alert('Error de conexión al restablecer el voicing.');
+      console.warn('Error al restablecer voicing en BD:', err);
+      showProgressionToast('Voicing original restaurado localmente', 'amber');
     } finally {
       setIsSavingChordDb(false);
     }
-  }, [
-    cagedChords,
-    activeChordDegreeIndex,
-    instrument,
-    rootNote,
-    activeCagedBoxId,
-    getVoicingChordType,
-  ]);
+  }, [activeVoicingKey, instrument, showProgressionToast]);
 
   // Rango mínimo y máximo del patrón actualmente editado
   const { editorMinFret, editorMaxFret } = useMemo(() => {
@@ -3081,7 +3097,10 @@ export default function FretboardPage() {
               setCustomChordNotes(null);
             }}
             activeCagedBoxId={activeCagedBoxId}
-            onSelectCagedBoxId={setActiveCagedBoxId}
+            onSelectCagedBoxId={(boxId) => {
+              setActiveCagedBoxId(boxId);
+              setCustomChordNotes(null);
+            }}
             activeChordDegreeIndex={activeChordDegreeIndex}
             onSelectChordDegreeIndex={(degIdx) => {
               setActiveChordDegreeIndex(degIdx);
@@ -3278,8 +3297,16 @@ export default function FretboardPage() {
         />
 
         {progressionToast && (
-          <div className="fixed bottom-4 left-1/2 -translate-x-1/2 z-50 px-3.5 py-2 rounded-xl bg-slate-900/95 border border-cyan-500/50 text-cyan-300 text-xs font-bold shadow-xl backdrop-blur-md pointer-events-none">
-            💾 {progressionToast}
+          <div
+            className={`fixed bottom-4 left-1/2 -translate-x-1/2 z-50 px-3.5 py-2 rounded-xl bg-slate-900/95 border text-xs font-bold shadow-xl backdrop-blur-md pointer-events-none ${
+              progressionToast.tone === 'emerald'
+                ? 'border-emerald-500/60 text-emerald-300'
+                : progressionToast.tone === 'amber'
+                ? 'border-amber-500/60 text-amber-300'
+                : 'border-cyan-500/50 text-cyan-300'
+            }`}
+          >
+            💾 {progressionToast.message}
           </div>
         )}
       </main>
