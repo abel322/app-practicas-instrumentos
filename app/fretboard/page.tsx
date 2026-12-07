@@ -2732,101 +2732,11 @@ export default function FretboardPage() {
     previewBorrowedChord,
   ]);
 
-  // Presets Rápidos
-  const applyPreset = (preset: {
-    instrument: InstrumentType;
-    mode: StudyMode;
-    root: string;
-    cagedBoxId?: number;
-    cagedDegreeIndex?: number;
-    scale?: ScaleKey;
-    progression?: string;
-  }) => {
-    setInstrument(preset.instrument);
-    setStudyMode(preset.mode);
-    setRootNote(preset.root);
-    if (preset.cagedBoxId) setActiveCagedBoxId(preset.cagedBoxId);
-    if (preset.cagedDegreeIndex !== undefined) setActiveChordDegreeIndex(preset.cagedDegreeIndex);
-    if (preset.scale) setScaleKey(preset.scale);
-    if (preset.progression) {
-      setSelectedProgressionId(preset.progression);
-      setCurrentProgressionStepIndex(0);
-    }
-  };
-
   return (
     // 1. Contenedor Raíz Blindado contra Desbordamiento Horizontal
     <div className="w-full max-w-full overflow-x-hidden min-h-screen bg-[#e5e9f0] dark:bg-slate-950 text-slate-800 dark:text-slate-100 flex flex-col transition-colors duration-200">
-      <main className="w-full max-w-7xl mx-auto px-2 sm:px-4 lg:px-8 py-2 sm:py-4 flex flex-col gap-2 min-w-0 flex-1">
-        {/* 2. Cabecera Ultra-Compacta (Mobile-First) */}
-        <div className="flex flex-col gap-1.5 p-2.5 sm:p-4 rounded-2xl bg-[#f8fafc] dark:bg-slate-900/90 border border-slate-300/80 dark:border-slate-800 shadow-sm backdrop-blur-xl w-full min-w-0">
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2 truncate">
-              <h1 className="text-base sm:text-xl font-black tracking-tight text-slate-900 dark:text-white flex items-center gap-1.5 truncate">
-                <span>🎸 Diapasón & Armonía</span>
-              </h1>
-              <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-[#0891b2]/15 dark:bg-cyan-500/15 text-[#0891b2] dark:text-cyan-400 border border-[#0891b2]/30 dark:border-cyan-500/30 shrink-0 font-bold">
-                24 Trastes
-              </span>
-            </div>
-
-            {/* Presets Rápidos en Chips Horizontales */}
-            <div className="flex items-center gap-1 shrink-0 overflow-x-auto no-scrollbar">
-              <button
-                onClick={() =>
-                  applyPreset({
-                    instrument: 'guitar_6',
-                    mode: 'chords',
-                    root: 'C',
-                    cagedBoxId: 4,
-                    cagedDegreeIndex: 3,
-                  })
-                }
-                className="px-2 py-1 rounded-lg text-[10px] font-mono font-bold bg-slate-200/80 hover:bg-slate-300 dark:bg-slate-800 dark:hover:bg-slate-700 text-[#0891b2] dark:text-cyan-300 border border-slate-300 dark:border-slate-700 transition-colors shrink-0"
-                title="Guitarra: IV - F (Forma E)"
-              >
-                🎸 IV - F (Forma E)
-              </button>
-              <button
-                onClick={() =>
-                  applyPreset({
-                    instrument: 'guitar_6',
-                    mode: 'scales',
-                    root: 'A',
-                    scale: 'dorian',
-                  })
-                }
-                className="px-2 py-1 rounded-lg text-[10px] font-mono font-bold bg-slate-200/80 hover:bg-slate-300 dark:bg-slate-800 dark:hover:bg-slate-700 text-fuchsia-700 dark:text-fuchsia-300 border border-slate-300 dark:border-slate-700 transition-colors shrink-0"
-                title="Guitarra A Dórica"
-              >
-                🎸 A Dórica
-              </button>
-              <button
-                onClick={() =>
-                  applyPreset({
-                    instrument: 'bass_4',
-                    mode: 'progressions',
-                    root: 'C',
-                    progression: 'ii_v_i',
-                  })
-                }
-                className="px-2 py-1 rounded-lg text-[10px] font-mono font-bold bg-slate-200/80 hover:bg-slate-300 dark:bg-slate-800 dark:hover:bg-slate-700 text-amber-700 dark:text-amber-300 border border-slate-300 dark:border-slate-700 transition-colors shrink-0 hidden xs:inline-block"
-                title="Bajo 4C II-V-I"
-              >
-                🎶 II-V-I
-              </button>
-            </div>
-          </div>
-
-          <p className="hidden sm:block text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
-            Laboratorio interactivo de acordes diatónicos CAGED, escalas modales e inversiones armónicas para{' '}
-            <strong className="text-slate-900 dark:text-white">Guitarra (6C)</strong>,{' '}
-            <strong className="text-[#0891b2] dark:text-cyan-400">Bajo (4C)</strong> y{' '}
-            <strong className="text-fuchsia-600 dark:text-fuchsia-400">Bajo (5C con Low B)</strong>.
-          </p>
-        </div>
-
-        {/* 3. Barra de Herramientas Compacta (Controles Arriba) */}
+      <main className="w-full max-w-7xl mx-auto px-2 sm:px-4 lg:px-8 pt-2 pb-4 sm:py-3 flex flex-col gap-2 min-w-0 flex-1">
+        {/* Barra de Herramientas Compacta (Controles Arriba) */}
         <FretboardToolbar
           studyMode={studyMode}
           onStudyModeChange={setStudyMode}
