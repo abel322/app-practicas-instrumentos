@@ -6,8 +6,9 @@ import {
   getPitchClass,
 } from '@/lib/music/diatonicSpelling';
 import {
-  buildTransportableCagedVoicing,
+  boxIdToCagedShape,
   resolveTemplateKeyForDegree,
+  selectBestCagedVoicingForZone,
 } from './cagedChordTemplates';
 
 export type ChordExtensionFamily = 
@@ -254,6 +255,8 @@ export interface CagedChordVoicing {
   rootNote: string;
   extension?: ChordExtensionFamily;
   tonalityMode?: TonalityMode;
+  actualShapeLetter?: 'C' | 'A' | 'G' | 'E' | 'D';
+  zoneShapeLetter?: 'C' | 'A' | 'G' | 'E' | 'D';
   // Array de notas activas en el acorde: cuerda (0=aguda, N-1=grave), traste, dedo, función interválica
   notes: {
     stringIndex: number;
@@ -3109,7 +3112,15 @@ export function getCagedDiatonicChords(
 
     if (!isBass) {
       const templateKey = resolveTemplateKeyForDegree(degConfig, extension);
-      const guitarNotes = buildTransportableCagedVoicing(chordRootMidi, boxId, templateKey);
+      const tonicTemplateKey = resolveTemplateKeyForDegree(degreeCatalog[0], 'triad');
+      const selected = selectBestCagedVoicingForZone({
+        keyRootPitch: safeRootIndex,
+        chordRootPitch: chordRootMidi,
+        zoneBoxId: boxId,
+        templateKey,
+        tonicTemplateKey,
+        isTonicDegree: degIdx === 0,
+      });
       return {
         degreeRoman: formulaDef.roman,
         degreeName: formulaDef.fullNameSuffix,
@@ -3119,7 +3130,9 @@ export function getCagedDiatonicChords(
         rootNote: chordRootName,
         extension,
         tonalityMode,
-        notes: guitarNotes,
+        actualShapeLetter: selected.shape,
+        zoneShapeLetter: selected.zoneShape,
+        notes: selected.notes,
       };
     }
 
@@ -3180,6 +3193,8 @@ export function getCagedDiatonicChords(
       rootNote: chordRootName,
       extension,
       tonalityMode,
+      actualShapeLetter: boxIdToCagedShape(boxId),
+      zoneShapeLetter: boxIdToCagedShape(boxId),
       notes: transposedNotes,
     };
   });

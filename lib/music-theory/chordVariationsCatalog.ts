@@ -11,7 +11,8 @@ import {
   getPitchClass,
 } from '@/lib/music/diatonicSpelling';
 import {
-  buildTransportableCagedVoicing,
+  resolveTemplateKeyForDegree,
+  selectBestCagedVoicingForZone,
   variationIdToTemplateKey,
 } from './cagedChordTemplates';
 
@@ -912,17 +913,23 @@ export function applyChordTensionVariation(
     const templateKey = variationIdToTemplateKey(variation.id);
     if (templateKey) {
       const chordRootPitch = getPitchClass(baseChord.rootNote);
-      const guitarNotes = buildTransportableCagedVoicing(
+      const tonicTemplateKey = resolveTemplateKeyForDegree(modeCatalog[0], 'triad');
+      const selected = selectBestCagedVoicingForZone({
+        keyRootPitch: safeRootIndex,
         chordRootPitch,
-        cagedBoxId,
-        templateKey
-      );
+        zoneBoxId: cagedBoxId,
+        templateKey,
+        tonicTemplateKey,
+        isTonicDegree: degIdx === 0,
+      });
       const formattedChordName = formatVariationName();
       return {
         ...baseChord,
         chordName: formattedChordName,
         fullName: `${baseChord.degreeRoman} - ${formattedChordName} (${variation.fullName})`,
-        notes: guitarNotes,
+        actualShapeLetter: selected.shape,
+        zoneShapeLetter: selected.zoneShape,
+        notes: selected.notes,
       };
     }
   }

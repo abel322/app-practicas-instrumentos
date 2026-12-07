@@ -93,10 +93,10 @@ export const CAGED_CHORD_TEMPLATES: Record<
     mmaj7: [null, 0, 2, 1, 1, 0],
     maj7s5: [null, 0, 3, 1, 2, null],
     maj_6: [null, 0, 2, 2, 2, 2],
-    maj_69: [null, 0, -1, -1, 0, 0],
-    maj_add9: [null, 0, -1, -3, 0, -3],
-    maj9: [null, 0, -1, 1, 0, null],
-    maj_slash: [null, 0, -1, 1, 0, -1],
+    maj_69: [null, 0, 4, 4, 2, 2],
+    maj_add9: [null, 0, 2, 4, 2, 0],
+    maj9: [null, 0, 2, 4, 2, 4],
+    maj_slash: [null, 0, 0, 1, 2, 0],
     min_6: [null, 0, 2, -1, 1, 0],
     min_11: [null, 0, 0, 0, 1, 0],
     min_add9: [null, 0, -2, -3, 0, null],
@@ -127,10 +127,10 @@ export const CAGED_CHORD_TEMPLATES: Record<
     mmaj7: [0, null, 1, 0, 0, null],
     maj7s5: [0, null, 1, 1, 1, null],
     maj_6: [0, null, -1, 1, 0, null],
-    maj_69: [0, -1, -1, -1, 0, 0],
+    maj_69: [0, null, 2, 1, 2, 2],
     maj_add9: [0, 2, 2, 1, 0, 2],
     maj9: [0, null, 1, 1, 0, 2],
-    maj_slash: [0, null, 1, 1, -1, 2],
+    maj_slash: [0, 0, 1, 1, 0, 0],
     min_6: [0, null, -1, 0, 0, null],
     min_11: [0, null, 0, 0, -2, null],
     min_add9: [0, 2, 2, 0, 0, 2],
@@ -229,9 +229,9 @@ export const CAGED_CHORD_TEMPLATES: Record<
     mmaj7: [null, null, 0, 2, 2, 1],
     maj7s5: [null, null, 0, 3, 2, 2],
     maj_6: [null, null, 0, 2, 0, 2],
-    maj_69: [null, null, 0, -1, 0, 0],
-    maj_add9: [null, 0, 0, -1, null, 0],
-    maj9: [null, null, 0, -1, 2, 0],
+    maj_69: [null, null, 0, 2, 0, 0],
+    maj_add9: [null, 0, 4, 2, 3, 0],
+    maj9: [null, null, 0, 2, 2, 0],
     maj_slash: [null, null, 0, 1, 2, 0],
     min_6: [null, null, 0, 2, 0, 1],
     min_11: [null, null, 0, 0, 1, 1],
@@ -310,18 +310,50 @@ function getIntervalLabelForTemplate(
   }
 }
 
-export function buildTransportableCagedVoicing(
+export interface CagedZoneAnchor {
+  zoneShape: CagedShapeLetter;
+  minFret: number;
+  maxFret: number;
+  center: number;
+}
+
+export interface CagedZoneVoicingResult {
+  shape: CagedShapeLetter;
+  zoneShape: CagedShapeLetter;
+  notes: {
+    stringIndex: number;
+    fret: number;
+    finger: number;
+    intervalLabel: string;
+    isRoot: boolean;
+  }[];
+  minFret: number;
+  maxFret: number;
+  center: number;
+}
+
+const CAGED_SHAPE_ORDER: CagedShapeLetter[] = ['C', 'A', 'G', 'E', 'D'];
+
+export function cagedShapeToBoxId(shape: CagedShapeLetter): number {
+  switch (shape) {
+    case 'C':
+      return 1;
+    case 'A':
+      return 2;
+    case 'G':
+      return 3;
+    case 'E':
+      return 4;
+    case 'D':
+      return 5;
+  }
+}
+
+function buildNormalizedFretsForShape(
   chordRootPitch: number,
-  boxId: number,
+  shape: CagedShapeLetter,
   templateKey: CagedChordTemplateKey
-): {
-  stringIndex: number;
-  fret: number;
-  finger: number;
-  intervalLabel: string;
-  isRoot: boolean;
-}[] {
-  const shape = boxIdToCagedShape(boxId);
+): (number | null)[] {
   const template =
     CAGED_CHORD_TEMPLATES[shape]?.[templateKey] ||
     CAGED_CHORD_TEMPLATES[shape]?.major ||
@@ -331,29 +363,23 @@ export function buildTransportableCagedVoicing(
   const baseRootFret = ((chordRootPitch - anchorOpen) % 12 + 12) % 12;
 
   let frets = template.map((offset) => (offset === null ? null : baseRootFret + offset));
+  let activeFrets = frets.filter((f): f is number => f !== null);
+  if (activeFrets.length === 0) return frets;
 
-  const getNonNull = (arr: (number | null)[]) =>
-    arr.filter((f): f is number => f !== null);
-
-  let activeFrets = getNonNull(frets);
-  if (activeFrets.length === 0) return [];
-
-  // Regla 1: si algún traste es < 0, transportar toda la plantilla +12
   while (Math.min(...activeFrets) < 0) {
     frets = frets.map((f) => (f === null ? null : f + 12));
-    activeFrets = getNonNull(frets);
+    activeFrets = frets.filter((f): f is number => f !== null);
   }
 
-  // Regla 2: mantener en zona cómoda (0..15) y dentro de 24 trastes
-  const totalFrets = INSTRUMENTS.guitar_6.totalFrets;
-  while (
-    (Math.min(...activeFrets) > 14 || Math.max(...activeFrets) > totalFrets) &&
-    Math.min(...activeFrets) - 12 >= 0
-  ) {
-    frets = frets.map((f) => (f === null ? null : f - 12));
-    activeFrets = getNonNull(frets);
-  }
+  return frets;
+}
 
+function fretsArrayToNotes(
+  frets: (number | null)[],
+  chordRootPitch: number,
+  templateKey: CagedChordTemplateKey
+) {
+  const activeFrets = frets.filter((f): f is number => f !== null);
   const positiveFrets = activeFrets.filter((f) => f > 0);
   const minPositiveFret = positiveFrets.length > 0 ? Math.min(...positiveFrets) : 0;
 
@@ -365,7 +391,6 @@ export function buildTransportableCagedVoicing(
     isRoot: boolean;
   }[] = [];
 
-  // Convertir de [E6, A5, D4, G3, B2, e1] a stringIndex de UI (0 = aguda e1 .. 5 = grave E6)
   for (let tplIdx = 0; tplIdx < 6; tplIdx++) {
     const fret = frets[tplIdx];
     if (fret === null) continue;
@@ -388,6 +413,171 @@ export function buildTransportableCagedVoicing(
   }
 
   return notes;
+}
+
+export function buildTransportableCagedVoicing(
+  chordRootPitch: number,
+  boxId: number,
+  templateKey: CagedChordTemplateKey
+): {
+  stringIndex: number;
+  fret: number;
+  finger: number;
+  intervalLabel: string;
+  isRoot: boolean;
+}[] {
+  const shape = boxIdToCagedShape(boxId);
+  let frets = buildNormalizedFretsForShape(chordRootPitch, shape, templateKey);
+  let activeFrets = frets.filter((f): f is number => f !== null);
+  if (activeFrets.length === 0) return [];
+
+  // Mantener en zona cómoda (0..15) y dentro de 24 trastes
+  const totalFrets = INSTRUMENTS.guitar_6.totalFrets;
+  while (
+    (Math.min(...activeFrets) > 14 || Math.max(...activeFrets) > totalFrets) &&
+    Math.min(...activeFrets) - 12 >= 0
+  ) {
+    frets = frets.map((f) => (f === null ? null : f - 12));
+    activeFrets = frets.filter((f): f is number => f !== null);
+  }
+
+  return fretsArrayToNotes(frets, chordRootPitch, templateKey);
+}
+
+/**
+ * Calcula la zona ancla (minFret, maxFret, center) del grado I para el botón CAGED activo.
+ */
+export function getCagedZoneAnchor(
+  keyRootPitch: number,
+  zoneBoxId: number,
+  tonicTemplateKey: CagedChordTemplateKey = 'major'
+): CagedZoneAnchor {
+  const zoneShape = boxIdToCagedShape(zoneBoxId);
+  const tonicNotes = buildTransportableCagedVoicing(keyRootPitch, zoneBoxId, tonicTemplateKey);
+  const frets = tonicNotes.map((n) => n.fret);
+  if (frets.length === 0) {
+    return { zoneShape, minFret: 0, maxFret: 4, center: 2 };
+  }
+  const minFret = Math.min(...frets);
+  const maxFret = Math.max(...frets);
+  return {
+    zoneShape,
+    minFret,
+    maxFret,
+    center: (minFret + maxFret) / 2,
+  };
+}
+
+function buildAllOctaveCandidatesForShape(
+  chordRootPitch: number,
+  shape: CagedShapeLetter,
+  templateKey: CagedChordTemplateKey
+) {
+  const baseFrets = buildNormalizedFretsForShape(chordRootPitch, shape, templateKey);
+  const baseActive = baseFrets.filter((f): f is number => f !== null);
+  if (baseActive.length === 0) return [];
+
+  const totalFrets = INSTRUMENTS.guitar_6.totalFrets;
+  const shifts = [-12, 0, 12];
+  const candidates: {
+    shape: CagedShapeLetter;
+    notes: ReturnType<typeof fretsArrayToNotes>;
+    minFret: number;
+    maxFret: number;
+    center: number;
+    span: number;
+  }[] = [];
+
+  for (const shift of shifts) {
+    const shifted = baseFrets.map((f) => (f === null ? null : f + shift));
+    const active = shifted.filter((f): f is number => f !== null);
+    const minF = Math.min(...active);
+    const maxF = Math.max(...active);
+    if (minF < 0 || maxF > totalFrets || maxF > 18) continue;
+
+    const pos = active.filter((f) => f > 0);
+    const span = pos.length > 0 ? Math.max(...pos) - Math.min(...pos) : 0;
+    const notes = fretsArrayToNotes(shifted, chordRootPitch, templateKey);
+
+    candidates.push({
+      shape,
+      notes,
+      minFret: minF,
+      maxFret: maxF,
+      center: (minF + maxF) / 2,
+      span,
+    });
+  }
+
+  return candidates;
+}
+
+/**
+ * Selecciona la forma CAGED más cercana a la zona ancla para mantener los 7 acordes en una sola región del mástil.
+ */
+export function selectBestCagedVoicingForZone(params: {
+  keyRootPitch: number;
+  chordRootPitch: number;
+  zoneBoxId: number;
+  templateKey: CagedChordTemplateKey;
+  tonicTemplateKey?: CagedChordTemplateKey;
+  isTonicDegree?: boolean;
+}): CagedZoneVoicingResult {
+  const {
+    keyRootPitch,
+    chordRootPitch,
+    zoneBoxId,
+    templateKey,
+    tonicTemplateKey = 'major',
+    isTonicDegree = false,
+  } = params;
+
+  const anchor = getCagedZoneAnchor(keyRootPitch, zoneBoxId, tonicTemplateKey);
+  const candidateShapes = isTonicDegree ? [anchor.zoneShape] : CAGED_SHAPE_ORDER;
+
+  const allCandidates = candidateShapes.flatMap((shape) =>
+    buildAllOctaveCandidatesForShape(chordRootPitch, shape, templateKey)
+  );
+
+  if (allCandidates.length === 0) {
+    const fallbackNotes = buildTransportableCagedVoicing(chordRootPitch, zoneBoxId, templateKey);
+    const frets = fallbackNotes.map((n) => n.fret);
+    const minF = frets.length > 0 ? Math.min(...frets) : 0;
+    const maxF = frets.length > 0 ? Math.max(...frets) : 0;
+    return {
+      shape: anchor.zoneShape,
+      zoneShape: anchor.zoneShape,
+      notes: fallbackNotes,
+      minFret: minF,
+      maxFret: maxF,
+      center: (minF + maxF) / 2,
+    };
+  }
+
+  let best = allCandidates[0];
+  let bestScore = Infinity;
+
+  for (const cand of allCandidates) {
+    const dist = Math.abs(cand.center - anchor.center);
+    const spanPenalty = cand.span > 4 ? 100 : cand.span * 0.08;
+    const highFretPenalty = cand.minFret > 14 ? 2.5 : 0;
+    const sameZoneBonus = cand.shape === anchor.zoneShape ? -0.05 : 0;
+    const score = dist + spanPenalty + highFretPenalty + sameZoneBonus;
+
+    if (score < bestScore) {
+      bestScore = score;
+      best = cand;
+    }
+  }
+
+  return {
+    shape: best.shape,
+    zoneShape: anchor.zoneShape,
+    notes: best.notes,
+    minFret: best.minFret,
+    maxFret: best.maxFret,
+    center: best.center,
+  };
 }
 
 export function resolveTemplateKeyForDegree(

@@ -2904,6 +2904,8 @@ export default function FretboardPage() {
     if (studyMode === 'chords') {
       const box = CAGED_BOX_DEFINITIONS.find((b) => b.id === activeCagedBoxId);
       const chordName = activeCagedChord?.chordName || cleanRootNote;
+      const zoneLetter = activeCagedChord?.zoneShapeLetter || box?.shapeLetter || 'C';
+      const actualLetter = activeCagedChord?.actualShapeLetter || zoneLetter;
       const chordFrets = (activeCagedChord?.notes || []).map((n) => n.fret);
       let rangeStr = '';
       if (chordFrets.length > 0) {
@@ -2913,7 +2915,7 @@ export default function FretboardPage() {
       } else if (fretFocusRange) {
         rangeStr = `Tr. ${fretFocusRange[0]}–${fretFocusRange[1]}`;
       }
-      return `${chordName} • ${box?.shortLabel || 'Forma C'}${rangeStr ? ` (${rangeStr})` : ''}`;
+      return `${chordName} • Forma ${actualLetter} (Zona ${zoneLetter}${rangeStr ? ` • ${rangeStr}` : ''})`;
     }
     if (studyMode === 'scales') {
       const patLabel = (scaleSystem === 'caged' ? CAGED_BOXES : THREE_NPS_PATTERNS).find(
@@ -3219,7 +3221,7 @@ export default function FretboardPage() {
           }
           title={
             studyMode === 'chords'
-              ? `${cleanRootNote} ${TONALITY_MODE_LABELS[tonalityMode]} • ${activeCagedChord?.fullName || ''} (${CAGED_BOX_DEFINITIONS.find((b) => b.id === activeCagedBoxId)?.shortLabel || ''})`
+              ? `${cleanRootNote} ${TONALITY_MODE_LABELS[tonalityMode]} • ${activeCagedChord?.fullName || ''} (Forma ${activeCagedChord?.actualShapeLetter || CAGED_BOX_DEFINITIONS.find((b) => b.id === activeCagedBoxId)?.shapeLetter || 'C'} • Zona ${activeCagedChord?.zoneShapeLetter || CAGED_BOX_DEFINITIONS.find((b) => b.id === activeCagedBoxId)?.shapeLetter || 'C'})`
               : studyMode === 'scales'
               ? `${scaleViewMode === 'full_neck_map' ? '🌐 [MÁSTIL COMPLETO] ' : ''}${isEditorActive ? '🛠️ [MODO EDITOR ACTIVO] ' : isCustomFromDb ? '☁️ [PERSONALIZADO EN NUBE] ' : ''}${cleanRootNote} ${SCALES_CATALOG[scaleKey]?.name || ''} • ${scaleSystem === 'caged' ? 'CAGED' : '3NPS'} (${(scaleSystem === 'caged' ? CAGED_BOXES : THREE_NPS_PATTERNS).find((p) => p.id === activePatternId)?.shortLabel || ''})`
               : currentImprovGuide ? `${currentImprovGuide.chordName} (${currentImprovGuide.degreeRoman}) • ${currentImprovGuide.primaryMode.name}` : `${cleanRootNote} ${activeProgression?.name || ''}`
@@ -3235,7 +3237,7 @@ export default function FretboardPage() {
           selectedProgressionId={selectedProgressionId}
           currentProgressionStepIndex={safeCurrentStepIndex}
           cagedChord={activeCagedChord}
-          cagedBoxName={CAGED_BOX_DEFINITIONS.find((b) => b.id === activeCagedBoxId)?.name}
+          cagedBoxName={`Forma ${activeCagedChord?.actualShapeLetter || CAGED_BOX_DEFINITIONS.find((b) => b.id === activeCagedBoxId)?.shapeLetter || 'C'} (Zona ${activeCagedChord?.zoneShapeLetter || CAGED_BOX_DEFINITIONS.find((b) => b.id === activeCagedBoxId)?.shapeLetter || 'C'})`}
           activeProgression={activeProgression}
           previewBorrowedChord={previewBorrowedChord}
           activeScaleName={currentImprovGuide?.primaryMode.name}
