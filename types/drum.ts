@@ -29,6 +29,7 @@ export interface DrumHit {
   patternName?: string;
   patternColor?: string;
   subdivision?: string;
+  beatSubdivisions?: string[];
   stepsPerMeasure?: number;
 }
 
@@ -53,6 +54,7 @@ export interface DrumExerciseData {
   timeSignature: '4/4' | '6/8' | '3/4';
   totalSteps: number;
   subdivision?: string;
+  beatSubdivisions?: string[];
   stepsPerMeasure?: number;
   hitsData: DrumHit[];
   measures?: any[];

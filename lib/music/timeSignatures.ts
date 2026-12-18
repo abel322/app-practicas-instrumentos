@@ -190,9 +190,361 @@ export function getTimeSignatureSpec(ts?: string): TimeSignatureSpec {
 }
 
 /**
- * Calcula los pasos totales de un compás dada su métrica y subdivisión.
+ * Tabla canónica de pasos por tiempo (pulso) para subdivisión uniforme o mixta por tiempo.
  */
-export function calculateStepsForMeasure(timeSignature: string, subdivision: string): number {
+export const STEPS_PER_BEAT: Record<string, number> = {
+  '1/4': 1,
+  '1/8': 2,
+  '1/8T': 3,
+  '1/16': 4,
+  '5:4': 5,
+  quintillo: 5,
+  '1/20': 5,
+  '6-tuplet': 6,
+  '1/16T': 6,
+  '7:4': 7,
+  septillo: 7,
+  '1/28': 7,
+  '1/32': 8,
+};
+
+export interface BeatSubdivisionOption {
+  value: string;
+  shortLabel: string;
+  label: string;
+  steps: number;
+}
+
+export const BEAT_SUBDIVISION_OPTIONS: BeatSubdivisionOption[] = [
+  { value: '1/4', shortLabel: '1/4 (1)', label: 'Negra (1)', steps: 1 },
+  { value: '1/8', shortLabel: '1/8 (2)', label: 'Corcheas (2)', steps: 2 },
+  { value: '1/8T', shortLabel: 'Tresillo (3)', label: 'Tresillo (3)', steps: 3 },
+  { value: '1/16', shortLabel: 'Semicor. (4)', label: 'Semicorcheas (4)', steps: 4 },
+  { value: 'quintillo', shortLabel: 'Quintillo (5)', label: 'Quintillo 5:4 (5)', steps: 5 },
+  { value: '6-tuplet', shortLabel: 'Seisillo (6)', label: 'Seisillo (6)', steps: 6 },
+  { value: '1/16T', shortLabel: '3+3 (6)', label: 'Tresillo 16 (6)', steps: 6 },
+  { value: 'septillo', shortLabel: 'Septillo (7)', label: 'Septillo 7:4 (7)', steps: 7 },
+  { value: '1/32', shortLabel: 'Fusas (8)', label: 'Fusas 1/32 (8)', steps: 8 },
+];
+
+export interface BeatLayoutItem {
+  beatIndex: number;
+  beatNumber: number;
+  subdivision: string;
+  steps: number;
+  startStep: number;
+  endStep: number;
+}
+
+export interface StepBeatPosition {
+  beatIndex: number;
+  beatNumber: number;
+  stepInBeat: number;
+  stepsInBeat: number;
+  subdivision: string;
+  isBeatStart: boolean;
+  isBeat: boolean;
+  isSubGroupStart: boolean;
+  label: string;
+}
+
+export interface StepTimingInMeasure {
+  beatIndex: number;
+  stepInBeat: number;
+  stepsInBeat: number;
+  beatDuration: number;
+  stepDuration: number;
+  stepOffsetInMeasure: number;
+  measureDuration: number;
+}
+
+export function getStepsPerBeat(subdivision?: string): number {
+  if (!subdivision) return 4;
+  const clean = subdivision.trim();
+  if (STEPS_PER_BEAT[clean] !== undefined) {
+    return STEPS_PER_BEAT[clean];
+  }
+  const lower = clean.toLowerCase();
+  if (lower.includes('6-tuplet') || lower.includes('seisillo') || lower.includes('1/16t')) return 6;
+  if (lower.includes('1/8t') || lower.includes('tresillo')) return 3;
+  if (lower.includes('5:4') || lower.includes('quintillo') || lower === '1/20') return 5;
+  if (lower.includes('7:4') || lower.includes('septillo') || lower === '1/28') return 7;
+  if (lower.includes('1/32') || lower.includes('fusa')) return 8;
+  if (lower.includes('1/8') || lower.includes('corchea')) return 2;
+  if (lower.includes('1/4') || lower.includes('negra')) return 1;
+  return 4;
+}
+
+export function isMixedBeatSubdivisions(beatSubdivisions?: string[] | null): beatSubdivisions is string[] {
+  return Array.isArray(beatSubdivisions) && beatSubdivisions.length > 0;
+}
+
+export function getBeatCountForTimeSignature(timeSignature?: string): number {
+  const spec = getTimeSignatureSpec(timeSignature);
+  return Math.max(1, spec.numerator);
+}
+
+export function normalizeBeatSubdivisions(
+  beatSubdivisions: string[] | undefined | null,
+  timeSignature: string = '4/4',
+  fallbackSubdivision: string = '1/16'
+): string[] | undefined {
+  if (!isMixedBeatSubdivisions(beatSubdivisions)) return undefined;
+  const beatCount = getBeatCountForTimeSignature(timeSignature);
+  return Array.from({ length: beatCount }, (_, idx) => {
+    const raw = beatSubdivisions[idx];
+    if (raw && raw.trim().length > 0) return raw.trim();
+    return fallbackSubdivision || '1/16';
+  });
+}
+
+export function getMeasureBeatLayout(
+  timeSignature: string = '4/4',
+  subdivision: string = '1/16',
+  beatSubdivisions?: string[]
+): BeatLayoutItem[] {
+  const spec = getTimeSignatureSpec(timeSignature);
+  const beatCount = Math.max(1, spec.numerator);
+
+  if (isMixedBeatSubdivisions(beatSubdivisions)) {
+    let cursor = 0;
+    return Array.from({ length: beatCount }, (_, beatIndex) => {
+      const beatSub = beatSubdivisions[beatIndex] || subdivision || '1/16';
+      const steps = getStepsPerBeat(beatSub);
+      const item: BeatLayoutItem = {
+        beatIndex,
+        beatNumber: beatIndex + 1,
+        subdivision: beatSub,
+        steps,
+        startStep: cursor,
+        endStep: cursor + steps,
+      };
+      cursor += steps;
+      return item;
+    });
+  }
+
+  // Modo uniforme: distribuir pasos homogéneamente entre los tiempos del compás
+  const totalUniformSteps = calculateStepsForMeasure(timeSignature, subdivision);
+  const stepsPerUnit =
+    spec.denominator === 8
+      ? Math.max(1, Math.round(totalUniformSteps / beatCount))
+      : getStepsPerBeat(subdivision);
+
+  let cursor = 0;
+  return Array.from({ length: beatCount }, (_, beatIndex) => {
+    const steps =
+      beatIndex === beatCount - 1
+        ? Math.max(1, totalUniformSteps - cursor)
+        : stepsPerUnit;
+    const item: BeatLayoutItem = {
+      beatIndex,
+      beatNumber: beatIndex + 1,
+      subdivision: subdivision || '1/16',
+      steps,
+      startStep: cursor,
+      endStep: cursor + steps,
+    };
+    cursor += steps;
+    return item;
+  });
+}
+
+export function calculateMeasureSteps(
+  timeSignature: string = '4/4',
+  subdivision: string = '1/16',
+  beatSubdivisions?: string[]
+): number {
+  if (isMixedBeatSubdivisions(beatSubdivisions)) {
+    const layout = getMeasureBeatLayout(timeSignature, subdivision, beatSubdivisions);
+    return layout.reduce((sum, item) => sum + item.steps, 0);
+  }
+  return calculateStepsForMeasure(timeSignature, subdivision);
+}
+
+function getBeatStepLabel(
+  beatNumber: number,
+  stepInBeat: number,
+  stepsInBeat: number,
+  beatSubdivision: string
+): { label: string; isSubGroupStart: boolean } {
+  if (stepsInBeat === 1) {
+    return { label: `${beatNumber}`, isSubGroupStart: true };
+  }
+  if (stepsInBeat === 2) {
+    return { label: stepInBeat === 0 ? `${beatNumber}` : 'y', isSubGroupStart: stepInBeat === 0 };
+  }
+  if (stepsInBeat === 3) {
+    const syllables = [`${beatNumber}`, 'y', 'a'];
+    return { label: syllables[stepInBeat] ?? 'a', isSubGroupStart: stepInBeat === 0 };
+  }
+  if (stepsInBeat === 4) {
+    const syllables = [`${beatNumber}`, 'e', 'y', 'a'];
+    return {
+      label: syllables[stepInBeat] ?? 'a',
+      isSubGroupStart: stepInBeat === 0 || stepInBeat === 2,
+    };
+  }
+  if (stepsInBeat === 5) {
+    return { label: `${stepInBeat + 1}`, isSubGroupStart: stepInBeat === 0 };
+  }
+  if (stepsInBeat === 6) {
+    if (beatSubdivision === '1/16T') {
+      const syllables = [`${beatNumber}`, 'y', 'a', '&', 'y', 'a'];
+      return {
+        label: syllables[stepInBeat] ?? 'a',
+        isSubGroupStart: stepInBeat === 0 || stepInBeat === 3,
+      };
+    }
+    return {
+      label: `${stepInBeat + 1}`,
+      isSubGroupStart: stepInBeat === 0 || stepInBeat === 2 || stepInBeat === 4,
+    };
+  }
+  if (stepsInBeat === 7) {
+    return { label: `${stepInBeat + 1}`, isSubGroupStart: stepInBeat === 0 };
+  }
+  if (stepsInBeat === 8) {
+    const syllables = [`${beatNumber}`, '.', 'e', '.', 'y', '.', 'a', '.'];
+    return {
+      label: syllables[stepInBeat] ?? '.',
+      isSubGroupStart: stepInBeat === 0 || stepInBeat === 4,
+    };
+  }
+  return {
+    label: stepInBeat === 0 ? `${beatNumber}` : `${stepInBeat + 1}`,
+    isSubGroupStart: stepInBeat === 0,
+  };
+}
+
+export function getStepBeatPosition(
+  stepIndex: number,
+  timeSignature: string = '4/4',
+  subdivision: string = '1/16',
+  beatSubdivisions?: string[]
+): StepBeatPosition {
+  const layout = getMeasureBeatLayout(timeSignature, subdivision, beatSubdivisions);
+  const safeStep = Math.max(0, stepIndex);
+  const beat =
+    layout.find((item) => safeStep >= item.startStep && safeStep < item.endStep) ||
+    layout[layout.length - 1];
+
+  const stepInBeat = Math.max(0, Math.min(beat.steps - 1, safeStep - beat.startStep));
+  const isBeatStart = stepInBeat === 0;
+  const { label, isSubGroupStart } = getBeatStepLabel(
+    beat.beatNumber,
+    stepInBeat,
+    beat.steps,
+    beat.subdivision
+  );
+
+  return {
+    beatIndex: beat.beatIndex,
+    beatNumber: beat.beatNumber,
+    stepInBeat,
+    stepsInBeat: beat.steps,
+    subdivision: beat.subdivision,
+    isBeatStart,
+    isBeat: isBeatStart,
+    isSubGroupStart,
+    label,
+  };
+}
+
+/**
+ * Calcula la duración y offset exactos al BPM de cualquier paso dentro del compás,
+ * soportando tanto subdivisión uniforme como subdivisión mixta por tiempo.
+ *
+ * Para métricas /4 (4/4, 3/4, 5/4, etc.):
+ * - beatDuration = 60 / bpm
+ * - stepDuration = beatDuration / stepsInThisBeat
+ * - stepOffsetInMeasure = (beatIndex * beatDuration) + (stepInBeat * stepDuration)
+ */
+export function getStepTimingInMeasure(
+  stepIndex: number,
+  bpm: number,
+  timeSignature: string = '4/4',
+  subdivision: string = '1/16',
+  beatSubdivisions?: string[]
+): StepTimingInMeasure {
+  const safeBpm = Math.max(20, bpm || 100);
+  const spec = getTimeSignatureSpec(timeSignature);
+  const quarterDuration = 60 / safeBpm;
+  const beatDuration = quarterDuration * (4 / spec.denominator);
+  const measureDuration = quarterDuration * spec.quarterNoteBeats;
+
+  if (!isMixedBeatSubdivisions(beatSubdivisions)) {
+    const totalUniformSteps = Math.max(1, calculateStepsForMeasure(timeSignature, subdivision));
+    const safeStep = Math.max(0, Math.min(totalUniformSteps - 1, stepIndex));
+    const stepDuration = measureDuration / totalUniformSteps;
+    const stepsPerBeatApprox = Math.max(1, totalUniformSteps / Math.max(1, spec.numerator));
+    const beatIndex = Math.floor(safeStep / stepsPerBeatApprox);
+    const stepInBeat = Math.floor(safeStep - beatIndex * stepsPerBeatApprox);
+    return {
+      beatIndex,
+      stepInBeat,
+      stepsInBeat: stepsPerBeatApprox,
+      beatDuration,
+      stepDuration,
+      stepOffsetInMeasure: safeStep * stepDuration,
+      measureDuration,
+    };
+  }
+
+  const pos = getStepBeatPosition(stepIndex, timeSignature, subdivision, beatSubdivisions);
+  const stepDuration = beatDuration / Math.max(1, pos.stepsInBeat);
+  const stepOffsetInMeasure = pos.beatIndex * beatDuration + pos.stepInBeat * stepDuration;
+
+  return {
+    beatIndex: pos.beatIndex,
+    stepInBeat: pos.stepInBeat,
+    stepsInBeat: pos.stepsInBeat,
+    beatDuration,
+    stepDuration,
+    stepOffsetInMeasure,
+    measureDuration,
+  };
+}
+
+export function formatBeatSubdivisionsSummary(
+  timeSignature: string = '4/4',
+  subdivision: string = '1/16',
+  beatSubdivisions?: string[],
+  stepsPerMeasure?: number
+): string {
+  if (isMixedBeatSubdivisions(beatSubdivisions)) {
+    const layout = getMeasureBeatLayout(timeSignature, subdivision, beatSubdivisions);
+    const counts = layout.map((b) => b.steps);
+    const total = counts.reduce((acc, n) => acc + n, 0);
+    return `${timeSignature} • Mixta (${counts.join('+')} = ${total} pasos)`;
+  }
+  const steps = stepsPerMeasure || calculateStepsForMeasure(timeSignature, subdivision);
+  return `${timeSignature} • ${subdivision} • ${steps} pasos`;
+}
+
+export function formatCompactBeatSubdivisions(
+  subdivision: string = '1/16',
+  beatSubdivisions?: string[],
+  timeSignature: string = '4/4'
+): string {
+  if (isMixedBeatSubdivisions(beatSubdivisions)) {
+    const layout = getMeasureBeatLayout(timeSignature, subdivision, beatSubdivisions);
+    return `Mixta (${layout.map((b) => b.steps).join('+')})`;
+  }
+  return subdivision;
+}
+
+/**
+ * Calcula los pasos totales de un compás dada su métrica y subdivisión (o beatSubdivisions).
+ */
+export function calculateStepsForMeasure(
+  timeSignature: string,
+  subdivision: string,
+  beatSubdivisions?: string[]
+): number {
+  if (isMixedBeatSubdivisions(beatSubdivisions)) {
+    return calculateMeasureSteps(timeSignature, subdivision, beatSubdivisions);
+  }
   const spec = getTimeSignatureSpec(timeSignature);
   const sub = subdivision.trim();
 
@@ -218,12 +570,14 @@ export function calculateStepsForMeasure(timeSignature: string, subdivision: str
       return num * 3; // 3 pasos por negra (12 en 4/4, 9 en 3/4, 6 en 2/4, 15 en 5/4)
     case '1/16':
       return num * 4; // 4 pasos por negra (16 en 4/4, 12 en 3/4, 8 en 2/4, 20 en 5/4)
+    case '5:4':
     case 'quintillo':
     case '1/20':
       return num * 5; // 5 pasos por negra
     case '1/16T':
     case '6-tuplet':
       return num * 6; // 6 pasos por negra (24 en 4/4, 18 en 3/4, 12 en 2/4)
+    case '7:4':
     case 'septillo':
     case '1/28':
       return num * 7; // 7 pasos por negra
@@ -245,13 +599,34 @@ export function getStepCountLabelForTimeSignature(
   stepIndex: number,
   stepsPerMeasure: number,
   subdivision: string = '1/16',
-  timeSignature: string = '4/4'
+  timeSignature: string = '4/4',
+  beatSubdivisions?: string[]
 ): {
   label: string;
   isBeatStart: boolean;
   isBeat: boolean;
   isSubGroupStart?: boolean;
 } {
+  if (isMixedBeatSubdivisions(beatSubdivisions)) {
+    const pos = getStepBeatPosition(stepIndex, timeSignature, subdivision, beatSubdivisions);
+    const spec = getTimeSignatureSpec(timeSignature);
+    if (spec.denominator === 8) {
+      const isAccent = (spec.accentBeats || [0]).includes(pos.beatIndex) && pos.isBeatStart;
+      return {
+        label: pos.label,
+        isBeatStart: isAccent || (pos.beatIndex === 0 && pos.isBeatStart),
+        isBeat: pos.isBeatStart,
+        isSubGroupStart: pos.isBeatStart || pos.isSubGroupStart,
+      };
+    }
+    return {
+      label: pos.label,
+      isBeatStart: pos.isBeatStart,
+      isBeat: pos.isBeatStart,
+      isSubGroupStart: pos.isSubGroupStart,
+    };
+  }
+
   const spec = getTimeSignatureSpec(timeSignature);
 
   // 1. Métrica con denominador 8 (6/8, 7/8, 9/8, 12/8, 5/8, 10/8, 11/8)

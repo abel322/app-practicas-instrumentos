@@ -4,13 +4,16 @@
  * Ignora campos volátiles (id, createdAt) para generar una huella canónica exacta.
  */
 
+import { BeatLayoutItem, isMixedBeatSubdivisions } from '@/lib/music/timeSignatures';
+
 export interface PatternSummary {
   code: string; // "P1", "P2", ...
   name: string; // Ej: "Paradiddle", "Patrón 1"
   color: string; // Clave de color ("cyan", "emerald", "amber", "violet", "rose", "sky", "orange", "fuchsia")
   timeSignature?: string; // Ej: '4/4', '6/8', '7/8', '3/4', etc.
   subdivision: string; // Ej: '1/16', '1/8T', '1/16T', '1/8', '1/4', '1/32', 'quintillo', 'septillo'
-  stepsPerMeasure: number; // Ej: 16, 12, 24, 8, 4, 32, 20, 28
+  beatSubdivisions?: string[]; // Opcional: subdivisión independiente por cada tiempo del compás (ej. ['6-tuplet', '1/16', '1/16', '1/8T'])
+  stepsPerMeasure: number; // Ej: 16, 12, 24, 8, 4, 32, 20, 28, o suma mixta (ej. 17)
   sampleMeasureIndex: number;
   usageCount: number;
   notes: any[];
@@ -24,6 +27,7 @@ export interface MeasureAnalysis {
   patternColor: string;
   timeSignature?: string;
   subdivision: string;
+  beatSubdivisions?: string[];
   stepsPerMeasure: number;
   fingerprint: string;
   isDuplicate: boolean;
@@ -159,10 +163,77 @@ export function remapNotesToNewSubdivision(
   return remapped;
 }
 
+/**
+ * Remapea las notas de un compás cuando cambia la subdivisión de uno o más tiempos.
+ * Los tiempos cuya cantidad de pasos NO cambió conservan sus notas 100% intactas
+ * (solo se desplaza su índice absoluto dentro del compás por el nuevo offset acumulado).
+ * Solo se recalculan proporcionalmente las notas pertenecientes a los tiempos modificados.
+ */
+export function remapNotesForBeatSubdivisionsChange(
+  notes: any[],
+  oldLayout: BeatLayoutItem[],
+  newLayout: BeatLayoutItem[]
+): any[] {
+  if (!Array.isArray(notes) || notes.length === 0 || oldLayout.length === 0 || newLayout.length === 0) {
+    return Array.isArray(notes) ? notes : [];
+  }
+
+  const oldTotalSteps = oldLayout[oldLayout.length - 1]?.endStep || 16;
+  const seen = new Set<string>();
+  const remapped: any[] = [];
+
+  for (const note of notes) {
+    const rawStep =
+      note.stepIndex !== undefined
+        ? Number(note.stepIndex)
+        : note.step !== undefined
+          ? Number(note.step) % oldTotalSteps
+          : 0;
+
+    const oldBeat = oldLayout.find((b) => rawStep >= b.startStep && rawStep < b.endStep);
+    if (!oldBeat) continue;
+
+    const newBeat = newLayout[oldBeat.beatIndex];
+    if (!newBeat) continue; // Si la métrica se acortó y este tiempo ya no existe
+
+    const oldLocalStep = rawStep - oldBeat.startStep;
+    const newLocalStep =
+      oldBeat.steps === newBeat.steps
+        ? oldLocalStep
+        : Math.min(
+            newBeat.steps - 1,
+            Math.max(0, Math.round((oldLocalStep / oldBeat.steps) * newBeat.steps))
+          );
+
+    const newStep = newBeat.startStep + newLocalStep;
+    const voiceKey =
+      note.instrument ||
+      note.drumVoice ||
+      note.string ||
+      note.midiNumber ||
+      'snare';
+    const key = `${voiceKey}::${newStep}`;
+    if (!seen.has(key)) {
+      seen.add(key);
+      remapped.push({
+        ...note,
+        stepIndex: newStep,
+        step: newStep,
+      });
+    }
+  }
+
+  return remapped;
+}
+
 export function computeMeasureFingerprint(measure: any): string {
   const rawNotes = measure?.notes || measure?.hits || [];
   const firstWithMeta = (Array.isArray(rawNotes) ? rawNotes : []).find(
-    (n: any) => n?.stepsPerMeasure || n?.subdivision || n?.timeSignature
+    (n: any) =>
+      n?.stepsPerMeasure ||
+      n?.subdivision ||
+      n?.timeSignature ||
+      isMixedBeatSubdivisions(n?.beatSubdivisions)
   );
   const mTimeSig = String(
     measure?.timeSignature || firstWithMeta?.timeSignature || '4/4'
@@ -175,6 +246,12 @@ export function computeMeasureFingerprint(measure: any): string {
     firstWithMeta?.subdivision ||
     inferSubdivisionFromSteps(mSteps)
   );
+  const mBeatSubs: string[] | undefined = isMixedBeatSubdivisions(measure?.beatSubdivisions)
+    ? measure.beatSubdivisions
+    : isMixedBeatSubdivisions(firstWithMeta?.beatSubdivisions)
+      ? firstWithMeta.beatSubdivisions
+      : undefined;
+  const mBeatKey = mBeatSubs ? mBeatSubs.join('|') : 'uniform';
 
   const activeNotes = (Array.isArray(rawNotes) ? rawNotes : [])
     .filter((n: any) => !n.isRest)
@@ -201,7 +278,7 @@ export function computeMeasureFingerprint(measure: any): string {
         a.s - b.s || a.m - b.m || a.i.localeCompare(b.i)
     );
 
-  return `${mTimeSig}:${mSub}:${mSteps}::${JSON.stringify(activeNotes)}`;
+  return `${mTimeSig}:${mSub}:${mBeatKey}:${mSteps}::${JSON.stringify(activeNotes)}`;
 }
 
 export function analyzeMeasureDuplicates(
@@ -227,6 +304,7 @@ export function analyzeMeasureDuplicates(
       color: string;
       timeSignature: string;
       subdivision: string;
+      beatSubdivisions?: string[];
       stepsPerMeasure: number;
     }
   >();
@@ -237,7 +315,12 @@ export function analyzeMeasureDuplicates(
   measures.forEach((m, idx) => {
     const fp = fingerprints[idx];
     const firstNoteWithMeta = (m?.notes || m?.hits || []).find(
-      (n: any) => n?.patternCode || n?.subdivision || n?.stepsPerMeasure || n?.timeSignature
+      (n: any) =>
+        n?.patternCode ||
+        n?.subdivision ||
+        n?.stepsPerMeasure ||
+        n?.timeSignature ||
+        isMixedBeatSubdivisions(n?.beatSubdivisions)
     );
     const explicitCode = m?.patternCode || firstNoteWithMeta?.patternCode;
     const explicitName = m?.patternName || firstNoteWithMeta?.patternName;
@@ -251,6 +334,11 @@ export function analyzeMeasureDuplicates(
       m?.subdivision ||
       firstNoteWithMeta?.subdivision ||
       inferSubdivisionFromSteps(explicitSteps, defaultSubdivision);
+    const explicitBeatSubs = isMixedBeatSubdivisions(m?.beatSubdivisions)
+      ? [...m.beatSubdivisions]
+      : isMixedBeatSubdivisions(firstNoteWithMeta?.beatSubdivisions)
+        ? [...firstNoteWithMeta.beatSubdivisions]
+        : undefined;
 
     if (!autoCodeByFp.has(fp)) {
       const code = explicitCode || `P${autoCounter}`;
@@ -264,6 +352,7 @@ export function analyzeMeasureDuplicates(
         color,
         timeSignature: explicitTimeSig,
         subdivision: explicitSub,
+        beatSubdivisions: explicitBeatSubs,
         stepsPerMeasure: explicitSteps,
       });
       autoCounter++;
@@ -280,7 +369,12 @@ export function analyzeMeasureDuplicates(
     seenSoFar.set(fp, occurrenceIndex);
 
     const firstNoteWithMeta = (m?.notes || m?.hits || []).find(
-      (n: any) => n?.patternCode || n?.subdivision || n?.stepsPerMeasure || n?.timeSignature
+      (n: any) =>
+        n?.patternCode ||
+        n?.subdivision ||
+        n?.stepsPerMeasure ||
+        n?.timeSignature ||
+        isMixedBeatSubdivisions(n?.beatSubdivisions)
     );
     const autoInfo = autoCodeByFp.get(fp)!;
     const patternCode =
@@ -304,6 +398,13 @@ export function analyzeMeasureDuplicates(
         stepsPerMeasure,
         autoInfo.subdivision || defaultSubdivision
       );
+    const beatSubdivisions = isMixedBeatSubdivisions(m?.beatSubdivisions)
+      ? [...m.beatSubdivisions]
+      : isMixedBeatSubdivisions(firstNoteWithMeta?.beatSubdivisions)
+        ? [...firstNoteWithMeta.beatSubdivisions]
+        : autoInfo.beatSubdivisions
+          ? [...autoInfo.beatSubdivisions]
+          : undefined;
 
     const sourceMeasureNumber = firstSeenMeasure.get(fp)!;
     const totalOccurrences = totalCounts.get(fp) || 1;
@@ -326,6 +427,7 @@ export function analyzeMeasureDuplicates(
       patternColor,
       timeSignature,
       subdivision,
+      beatSubdivisions,
       stepsPerMeasure,
       fingerprint: fp,
       isDuplicate,
@@ -370,6 +472,7 @@ export function extractPatternBankFromMeasures(
         color: item.patternColor,
         timeSignature: item.timeSignature || defaultTimeSignature,
         subdivision: item.subdivision,
+        beatSubdivisions: item.beatSubdivisions ? [...item.beatSubdivisions] : undefined,
         stepsPerMeasure: item.stepsPerMeasure,
         sampleMeasureIndex: idx,
         usageCount: 1,

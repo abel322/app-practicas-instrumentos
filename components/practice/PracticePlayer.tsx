@@ -23,6 +23,12 @@ import {
 import {
   getTimeSignatureSpec,
   calculateStepsForMeasure,
+  calculateMeasureSteps,
+  isMixedBeatSubdivisions,
+  normalizeBeatSubdivisions,
+  getStepBeatPosition,
+  getStepTimingInMeasure,
+  formatCompactBeatSubdivisions,
 } from '@/lib/music/timeSignatures';
 import { normalizeInstrumentKey } from '@/lib/music-theory/instrumentUtils';
 import { StringsPracticePlayer } from '@/components/strings/StringsPracticePlayer';
@@ -99,6 +105,16 @@ const DrumPracticePlayer: React.FC<PracticePlayerProps> = ({ exercise }) => {
   const schedulerStepRef = useRef<number>(0);
   const anchorStepRef = useRef<number>(0);
   const anchorAudioTimeRef = useRef<number>(0);
+  const scheduledEventsRef = useRef<
+    Array<{
+      step: number;
+      startTime: number;
+      endTime: number;
+      measureStart: number;
+      measureSteps: number;
+      stepInMeasure: number;
+    }>
+  >([]);
   const timerIdRef = useRef<number | null>(null);
   const rafIdRef = useRef<number | null>(null);
   const lastStickingByInstrumentRef = useRef<Record<string, { sticking: string; step: number; accent: boolean }>>({});
@@ -153,7 +169,12 @@ const DrumPracticePlayer: React.FC<PracticePlayerProps> = ({ exercise }) => {
       return (activeExercise as any).measures.map((m: any, idx: number) => {
         const rawNotes = m.notes || m.hits || [];
         const firstNoteWithMeta = rawNotes.find(
-          (n: any) => n?.patternCode || n?.subdivision || n?.stepsPerMeasure || n?.timeSignature
+          (n: any) =>
+            n?.patternCode ||
+            n?.subdivision ||
+            n?.stepsPerMeasure ||
+            n?.timeSignature ||
+            isMixedBeatSubdivisions(n?.beatSubdivisions)
         );
         const mTimeSig = m.timeSignature || firstNoteWithMeta?.timeSignature || activeExercise?.timeSignature || '4/4';
         const mSub = normalizeSubdivisionKey(
@@ -164,10 +185,16 @@ const DrumPracticePlayer: React.FC<PracticePlayerProps> = ({ exercise }) => {
             normalizedSub
           )
         );
-        const mSteps =
-          Number(m.stepsPerMeasure || firstNoteWithMeta?.stepsPerMeasure) ||
-          calculateStepsForMeasure(mTimeSig, mSub) ||
-          stepsPerMeasure;
+        const mBeatSubs = normalizeBeatSubdivisions(
+          m.beatSubdivisions || firstNoteWithMeta?.beatSubdivisions,
+          mTimeSig,
+          mSub
+        );
+        const mSteps = mBeatSubs
+          ? calculateMeasureSteps(mTimeSig, mSub, mBeatSubs)
+          : Number(m.stepsPerMeasure || firstNoteWithMeta?.stepsPerMeasure) ||
+            calculateStepsForMeasure(mTimeSig, mSub) ||
+            stepsPerMeasure;
         const startStep = runningStep;
         const endStep = startStep + mSteps;
         runningStep = endStep;
@@ -180,6 +207,7 @@ const DrumPracticePlayer: React.FC<PracticePlayerProps> = ({ exercise }) => {
           patternColor: m.patternColor || firstNoteWithMeta?.patternColor,
           timeSignature: mTimeSig,
           subdivision: mSub,
+          beatSubdivisions: mBeatSubs,
           stepsPerMeasure: mSteps,
           startStep,
           endStep,
@@ -233,17 +261,28 @@ const DrumPracticePlayer: React.FC<PracticePlayerProps> = ({ exercise }) => {
       });
 
       const firstWithMeta: any = rawMeasNotes.find(
-        (n: any) => n?.patternCode || n?.subdivision || n?.stepsPerMeasure || n?.timeSignature
+        (n: any) =>
+          n?.patternCode ||
+          n?.subdivision ||
+          n?.stepsPerMeasure ||
+          n?.timeSignature ||
+          isMixedBeatSubdivisions(n?.beatSubdivisions)
       );
       const mTimeSig = firstWithMeta?.timeSignature || activeExercise?.timeSignature || '4/4';
       const mSub = normalizeSubdivisionKey(
         firstWithMeta?.subdivision ||
         inferSubdivisionFromSteps(firstWithMeta?.stepsPerMeasure ?? 16, normalizedSub)
       );
-      const mSteps =
-        Number(firstWithMeta?.stepsPerMeasure) ||
-        calculateStepsForMeasure(mTimeSig, mSub) ||
-        stepsPerMeasure;
+      const mBeatSubs = normalizeBeatSubdivisions(
+        firstWithMeta?.beatSubdivisions,
+        mTimeSig,
+        mSub
+      );
+      const mSteps = mBeatSubs
+        ? calculateMeasureSteps(mTimeSig, mSub, mBeatSubs)
+        : Number(firstWithMeta?.stepsPerMeasure) ||
+          calculateStepsForMeasure(mTimeSig, mSub) ||
+          stepsPerMeasure;
       const startStep = runningStep;
       const endStep = startStep + mSteps;
       runningStep = endStep;
@@ -286,6 +325,7 @@ const DrumPracticePlayer: React.FC<PracticePlayerProps> = ({ exercise }) => {
         patternColor: firstWithMeta?.patternColor,
         timeSignature: mTimeSig,
         subdivision: mSub,
+        beatSubdivisions: mBeatSubs,
         stepsPerMeasure: mSteps,
         startStep,
         endStep,
@@ -294,7 +334,7 @@ const DrumPracticePlayer: React.FC<PracticePlayerProps> = ({ exercise }) => {
     });
   }, [activeExercise, fullTotalMeasures, stepsPerMeasure, normalizedSub]);
 
-  // Extraer banco de patrones únicos (P1..Pn) preservando su subdivisión propia
+  // Extraer banco de patrones únicos (P1..Pn) preservando su subdivisión propia (uniforme o mixta)
   const patternBank = useMemo(() => {
     if (
       Array.isArray((activeExercise as any).patternBank) &&
@@ -306,14 +346,17 @@ const DrumPracticePlayer: React.FC<PracticePlayerProps> = ({ exercise }) => {
           p.subdivision ||
           inferSubdivisionFromSteps(p.stepsPerMeasure ?? 16, normalizedSub)
         );
-        const pSteps =
-          Number(p.stepsPerMeasure) ||
-          calculateStepsForMeasure(pTimeSig, pSub) ||
-          stepsPerMeasure;
+        const pBeatSubs = normalizeBeatSubdivisions(p.beatSubdivisions, pTimeSig, pSub);
+        const pSteps = pBeatSubs
+          ? calculateMeasureSteps(pTimeSig, pSub, pBeatSubs)
+          : Number(p.stepsPerMeasure) ||
+            calculateStepsForMeasure(pTimeSig, pSub) ||
+            stepsPerMeasure;
         return {
           ...p,
           timeSignature: pTimeSig,
           subdivision: pSub,
+          beatSubdivisions: pBeatSubs,
           stepsPerMeasure: pSteps,
         };
       });
@@ -339,10 +382,12 @@ const DrumPracticePlayer: React.FC<PracticePlayerProps> = ({ exercise }) => {
       targetPat.subdivision ||
       inferSubdivisionFromSteps(targetPat.stepsPerMeasure ?? 16, normalizedSub)
     );
-    const patSteps =
-      Number(targetPat.stepsPerMeasure) ||
-      calculateStepsForMeasure(patTimeSig, patSub) ||
-      stepsPerMeasure;
+    const patBeatSubs = normalizeBeatSubdivisions(targetPat.beatSubdivisions, patTimeSig, patSub);
+    const patSteps = patBeatSubs
+      ? calculateMeasureSteps(patTimeSig, patSub, patBeatSubs)
+      : Number(targetPat.stepsPerMeasure) ||
+        calculateStepsForMeasure(patTimeSig, patSub) ||
+        stepsPerMeasure;
 
     return [
       {
@@ -353,6 +398,7 @@ const DrumPracticePlayer: React.FC<PracticePlayerProps> = ({ exercise }) => {
         patternColor: targetPat.color,
         timeSignature: patTimeSig,
         subdivision: patSub,
+        beatSubdivisions: patBeatSubs,
         stepsPerMeasure: patSteps,
         startStep: 0,
         endStep: patSteps,
@@ -455,12 +501,28 @@ const DrumPracticePlayer: React.FC<PracticePlayerProps> = ({ exercise }) => {
     [activeExercise?.timeSignature, getMeasureForGlobalStep]
   );
 
-  // La duración total del compás se calcula de forma exacta según su métrica; cada paso dura measureDurationSec / mSteps
+  // Duración exacta del paso según su beatIndex y subdivisión (uniforme o mixta por tiempo)
   const getSecondsPerStep = useCallback(
     (currentBpm: number, forGlobalStep?: number) => {
       const targetStep =
         forGlobalStep !== undefined ? forGlobalStep : schedulerStepRef.current;
       const mObj = getMeasureForGlobalStep(targetStep);
+      const mTimeSig = mObj?.timeSignature || activeExercise?.timeSignature || '4/4';
+      const mSub = mObj?.subdivision || normalizedSub || '1/16';
+      const mStart = mObj?.startStep || 0;
+      const relStep = Math.max(0, targetStep - mStart);
+
+      if (isMixedBeatSubdivisions(mObj?.beatSubdivisions)) {
+        const timing = getStepTimingInMeasure(
+          relStep,
+          currentBpm,
+          mTimeSig,
+          mSub,
+          mObj.beatSubdivisions
+        );
+        return timing.stepDuration;
+      }
+
       const mSteps = Math.max(
         1,
         mObj?.stepsPerMeasure || stepsPerMeasure || 16
@@ -468,7 +530,7 @@ const DrumPracticePlayer: React.FC<PracticePlayerProps> = ({ exercise }) => {
       const measureDurationSec = getMeasureDuration(currentBpm, targetStep);
       return measureDurationSec / mSteps;
     },
-    [getMeasureDuration, getMeasureForGlobalStep, stepsPerMeasure]
+    [activeExercise?.timeSignature, normalizedSub, getMeasureDuration, getMeasureForGlobalStep, stepsPerMeasure]
   );
 
   // Sincronizar BPM en caliente sin reiniciar el scheduler
@@ -582,7 +644,19 @@ const DrumPracticePlayer: React.FC<PracticePlayerProps> = ({ exercise }) => {
       const spec = getTimeSignatureSpec(mTimeSig);
 
       let isClick = false;
-      if (spec.denominator === 8) {
+      if (isMixedBeatSubdivisions(mObj?.beatSubdivisions)) {
+        const pos = getStepBeatPosition(
+          relStep,
+          mTimeSig,
+          mObj?.subdivision || normalizedSub || '1/16',
+          mObj.beatSubdivisions
+        );
+        if (spec.denominator === 8) {
+          isClick = pos.isBeatStart && (spec.accentBeats || [0]).includes(pos.beatIndex);
+        } else {
+          isClick = pos.isBeatStart;
+        }
+      } else if (spec.denominator === 8) {
         const stepsPerEighth = Math.max(1, Math.round(mSteps / spec.numerator));
         const eighthIndex = Math.floor(relStep / stepsPerEighth);
         const isEighthStart = relStep % stepsPerEighth === 0;
@@ -617,14 +691,32 @@ const DrumPracticePlayer: React.FC<PracticePlayerProps> = ({ exercise }) => {
     while (nextNoteTimeRef.current < ctx.currentTime + scheduleAheadTime) {
       const globalStep = schedulerStepRef.current;
       const hitTime = nextNoteTimeRef.current;
+      const stepDuration = getSecondsPerStep(bpmRef.current, globalStep);
+      const mObj = getMeasureForGlobalStep(globalStep);
+      const mStart = mObj?.startStep || 0;
+      const mSteps = Math.max(1, mObj?.stepsPerMeasure || stepsPerMeasure || 16);
 
       // Actualizar anclaje de fase para el escáner visual
       anchorStepRef.current = globalStep;
       anchorAudioTimeRef.current = hitTime;
 
+      scheduledEventsRef.current.push({
+        step: globalStep,
+        startTime: hitTime,
+        endTime: hitTime + stepDuration,
+        measureStart: mStart,
+        measureSteps: mSteps,
+        stepInMeasure: Math.max(0, globalStep - mStart),
+      });
+      if (scheduledEventsRef.current.length > 64) {
+        const cutoff = ctx.currentTime - 0.5;
+        scheduledEventsRef.current = scheduledEventsRef.current.filter(
+          (ev) => ev.endTime >= cutoff
+        );
+      }
+
       scheduleNote(globalStep, hitTime);
 
-      const stepDuration = getSecondsPerStep(bpmRef.current, globalStep);
       nextNoteTimeRef.current += stepDuration;
 
       schedulerStepRef.current = (schedulerStepRef.current + 1) % totalSteps;
@@ -633,9 +725,9 @@ const DrumPracticePlayer: React.FC<PracticePlayerProps> = ({ exercise }) => {
     if (isPlayingRef.current) {
       timerIdRef.current = window.setTimeout(scheduler, 20);
     }
-  }, [totalSteps, getSecondsPerStep, scheduleNote]);
+  }, [totalSteps, stepsPerMeasure, getSecondsPerStep, getMeasureForGlobalStep, scheduleNote]);
 
-  // Bucle visual a 60/120 FPS anclado al último golpe de hardware (fase continua sin desfase al cambiar BPM o subdivisión)
+  // Bucle visual a 60/120 FPS anclado al último golpe de hardware (fase continua sin desfase en subdivisión uniforme o mixta)
   const updateVisualProgress = useCallback(() => {
     if (!isPlayingRef.current) return;
 
@@ -643,26 +735,51 @@ const DrumPracticePlayer: React.FC<PracticePlayerProps> = ({ exercise }) => {
     const ctx = engine.getAudioContext();
 
     if (ctx && anchorAudioTimeRef.current > 0) {
-      const currentBpm = bpmRef.current;
-      const stepDuration = getSecondsPerStep(currentBpm, anchorStepRef.current);
+      const now = ctx.currentTime;
+      const queue = scheduledEventsRef.current;
+      let activeEv = null as (typeof queue)[number] | null;
 
-      // Diferencia de tiempo respecto al golpe de referencia más reciente agendado (< 80ms)
-      const deltaFromAnchor = ctx.currentTime - anchorAudioTimeRef.current;
-      const exactStep = anchorStepRef.current + deltaFromAnchor / stepDuration;
+      for (let i = queue.length - 1; i >= 0; i--) {
+        if (queue[i].startTime <= now) {
+          activeEv = queue[i];
+          break;
+        }
+      }
+      if (!activeEv && queue.length > 0) {
+        activeEv = queue[0];
+      }
 
-      const normalizedStep =
-        ((Math.floor(exactStep) % totalSteps) + totalSteps) % totalSteps;
+      if (activeEv) {
+        const dur = Math.max(0.0001, activeEv.endTime - activeEv.startTime);
+        const frac = Math.max(0, Math.min(1, (now - activeEv.startTime) / dur));
+        const normalizedProgress = Math.max(
+          0,
+          Math.min(1, (activeEv.stepInMeasure + frac) / activeEv.measureSteps)
+        );
+        setProgress(normalizedProgress);
+        setActiveStep(activeEv.step);
+      } else {
+        const currentBpm = bpmRef.current;
+        const stepDuration = getSecondsPerStep(currentBpm, anchorStepRef.current);
 
-      const mObj = getMeasureForGlobalStep(normalizedStep);
-      const mStart = mObj?.startStep || 0;
-      const mSteps = Math.max(1, mObj?.stepsPerMeasure || stepsPerMeasure || 16);
+        // Diferencia de tiempo respecto al golpe de referencia más reciente agendado (< 80ms)
+        const deltaFromAnchor = now - anchorAudioTimeRef.current;
+        const exactStep = anchorStepRef.current + deltaFromAnchor / stepDuration;
 
-      // Progreso continuo dentro del compás activo para la animación del cabezal
-      const stepInMeas = Math.max(0, exactStep - mStart);
-      const normalizedProgress = Math.max(0, Math.min(1, stepInMeas / mSteps));
+        const normalizedStep =
+          ((Math.floor(exactStep) % totalSteps) + totalSteps) % totalSteps;
 
-      setProgress(normalizedProgress);
-      setActiveStep(normalizedStep);
+        const mObj = getMeasureForGlobalStep(normalizedStep);
+        const mStart = mObj?.startStep || 0;
+        const mSteps = Math.max(1, mObj?.stepsPerMeasure || stepsPerMeasure || 16);
+
+        // Progreso continuo dentro del compás activo para la animación del cabezal
+        const stepInMeas = Math.max(0, exactStep - mStart);
+        const normalizedProgress = Math.max(0, Math.min(1, stepInMeas / mSteps));
+
+        setProgress(normalizedProgress);
+        setActiveStep(normalizedStep);
+      }
     }
 
     rafIdRef.current = requestAnimationFrame(updateVisualProgress);
@@ -690,6 +807,7 @@ const DrumPracticePlayer: React.FC<PracticePlayerProps> = ({ exercise }) => {
       schedulerStepRef.current = 0;
       anchorStepRef.current = 0;
       anchorAudioTimeRef.current = startTime;
+      scheduledEventsRef.current = [];
       lastStickingByInstrumentRef.current = {};
 
       setActiveStep(0);
@@ -711,6 +829,7 @@ const DrumPracticePlayer: React.FC<PracticePlayerProps> = ({ exercise }) => {
     anchorStepRef.current = 0;
     anchorAudioTimeRef.current = 0;
     audioStartTimeRef.current = 0;
+    scheduledEventsRef.current = [];
     lastStickingByInstrumentRef.current = {};
     setActiveStep(0);
     setProgress(0);
@@ -886,6 +1005,7 @@ const DrumPracticePlayer: React.FC<PracticePlayerProps> = ({ exercise }) => {
     setProgress(0);
     schedulerStepRef.current = 0;
     anchorStepRef.current = 0;
+    scheduledEventsRef.current = [];
     const ctx = getAudioEngine().getAudioContext();
     if (ctx && isPlayingRef.current) {
       anchorAudioTimeRef.current = ctx.currentTime;
@@ -948,7 +1068,7 @@ const DrumPracticePlayer: React.FC<PracticePlayerProps> = ({ exercise }) => {
                           : 'bg-slate-800/80 text-slate-400 border-slate-700'
                           }`}
                       >
-                        [{pat.code} • {pat.name} • {pat.subdivision || '1/16'}]
+                        [{pat.code} • {pat.name} • {formatCompactBeatSubdivisions(pat.subdivision || '1/16', pat.beatSubdivisions, pat.timeSignature || activeExercise.timeSignature)}]
                       </button>
                     );
                   })}

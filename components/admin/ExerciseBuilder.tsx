@@ -33,6 +33,7 @@ import {
   analyzeMeasureDuplicates,
   computeMeasureFingerprint,
   remapNotesToNewSubdivision,
+  remapNotesForBeatSubdivisionsChange,
   inferSubdivisionFromSteps,
   PatternSummary,
 } from '@/lib/music/measureFingerprint';
@@ -78,9 +79,19 @@ import {
 } from '@/lib/music-theory/rhythmSubdivisions';
 import {
   TIME_SIGNATURE_OPTIONS,
+  BEAT_SUBDIVISION_OPTIONS,
   getTimeSignatureSpec,
   calculateStepsForMeasure,
+  calculateMeasureSteps,
   getStepCountLabelForTimeSignature,
+  isMixedBeatSubdivisions,
+  normalizeBeatSubdivisions,
+  getBeatCountForTimeSignature,
+  getMeasureBeatLayout,
+  getStepBeatPosition,
+  getStepTimingInMeasure,
+  formatBeatSubdivisionsSummary,
+  formatCompactBeatSubdivisions,
 } from '@/lib/music/timeSignatures';
 import { normalizeInstrumentKey } from '@/lib/music-theory/instrumentUtils';
 import { validateLegatoTechnique } from './StudioBuilderView';
@@ -109,6 +120,7 @@ export interface MeasureConfigItem {
   patternColor: string;
   timeSignature?: string;
   subdivision: SubdivisionType | string;
+  beatSubdivisions?: string[];
   stepsPerMeasure: number;
   startStep: number;
   endStep: number;
@@ -536,8 +548,12 @@ export const ExerciseBuilder: React.FC = () => {
             if (loadedNotes.length === 0 && Array.isArray(exerciseData.measures) && exerciseData.measures.length > 0) {
               let runningStep = 0;
               loadedNotes = exerciseData.measures.flatMap((m: any) => {
+                const mTimeSig = m.timeSignature || loadedTimeSig;
                 const mSub = normalizeSubdivisionKey(m.subdivision || loadedSubKey);
-                const mSteps = Number(m.stepsPerMeasure) || getStepsForSubdivision(mSub, loadedTimeSig);
+                const mBeatSubs = normalizeBeatSubdivisions(m.beatSubdivisions, mTimeSig, mSub);
+                const mSteps = mBeatSubs
+                  ? calculateMeasureSteps(mTimeSig, mSub, mBeatSubs)
+                  : Number(m.stepsPerMeasure) || getStepsForSubdivision(mSub, mTimeSig);
                 const mStart = runningStep;
                 runningStep += mSteps;
                 return (m.notes || []).map((n: any) => {
@@ -561,17 +577,25 @@ export const ExerciseBuilder: React.FC = () => {
             // Restaurar Banco de Patrones Completo (sin perder patrones P2, P3, P4... creados con 0x usos en secuencia)
             let restoredBank: PatternSummary[] = [];
             if (Array.isArray(exerciseData.patternBank) && exerciseData.patternBank.length > 0) {
-              restoredBank = exerciseData.patternBank.map((p: any) => ({
-                code: p.code || 'P1',
-                name: p.name || `Patrón ${p.code || '1'}`,
-                color: p.color || 'cyan',
-                timeSignature: p.timeSignature || loadedTimeSig,
-                subdivision: normalizeSubdivisionKey(p.subdivision || loadedSubKey),
-                stepsPerMeasure: p.stepsPerMeasure || calculateStepsForMeasure(p.timeSignature || loadedTimeSig, p.subdivision || loadedSubKey),
-                sampleMeasureIndex: p.sampleMeasureIndex ?? 0,
-                usageCount: p.usageCount ?? 0,
-                notes: Array.isArray(p.notes) ? p.notes : [],
-              }));
+              restoredBank = exerciseData.patternBank.map((p: any) => {
+                const pTimeSig = p.timeSignature || loadedTimeSig;
+                const pSub = normalizeSubdivisionKey(p.subdivision || loadedSubKey);
+                const pBeatSubs = normalizeBeatSubdivisions(p.beatSubdivisions, pTimeSig, pSub);
+                return {
+                  code: p.code || 'P1',
+                  name: p.name || `Patrón ${p.code || '1'}`,
+                  color: p.color || 'cyan',
+                  timeSignature: pTimeSig,
+                  subdivision: pSub,
+                  beatSubdivisions: pBeatSubs,
+                  stepsPerMeasure: pBeatSubs
+                    ? calculateMeasureSteps(pTimeSig, pSub, pBeatSubs)
+                    : p.stepsPerMeasure || calculateStepsForMeasure(pTimeSig, pSub),
+                  sampleMeasureIndex: p.sampleMeasureIndex ?? 0,
+                  usageCount: p.usageCount ?? 0,
+                  notes: Array.isArray(p.notes) ? p.notes : [],
+                };
+              });
             }
 
             // Extraer y combinar con cualquier patrón referenciado en compases
@@ -588,6 +612,9 @@ export const ExerciseBuilder: React.FC = () => {
                   restoredBank.push(mPat);
                 } else {
                   restoredBank[existingIdx].usageCount = mPat.usageCount;
+                  if (!restoredBank[existingIdx].beatSubdivisions && mPat.beatSubdivisions) {
+                    restoredBank[existingIdx].beatSubdivisions = mPat.beatSubdivisions;
+                  }
                   if ((!restoredBank[existingIdx].notes || restoredBank[existingIdx].notes.length === 0) && mPat.notes && mPat.notes.length > 0) {
                     restoredBank[existingIdx].notes = mPat.notes;
                   }
@@ -607,6 +634,7 @@ export const ExerciseBuilder: React.FC = () => {
                   patternColor: string;
                   timeSignature?: string;
                   subdivision?: string;
+                  beatSubdivisions?: string[];
                   stepsPerMeasure?: number;
                 }
               > = {};
@@ -617,6 +645,7 @@ export const ExerciseBuilder: React.FC = () => {
                   patternColor: item.patternColor,
                   timeSignature: item.timeSignature || loadedTimeSig,
                   subdivision: item.subdivision,
+                  beatSubdivisions: item.beatSubdivisions ? [...item.beatSubdivisions] : undefined,
                   stepsPerMeasure: item.stepsPerMeasure,
                 };
               });
@@ -805,6 +834,7 @@ export const ExerciseBuilder: React.FC = () => {
         patternColor: string;
         timeSignature?: string;
         subdivision?: string;
+        beatSubdivisions?: string[];
         stepsPerMeasure?: number;
       }
     >
@@ -824,7 +854,7 @@ export const ExerciseBuilder: React.FC = () => {
   const [previewingPatternCode, setPreviewingPatternCode] = useState<string | null>(null);
   const loopSingleMeasureRef = useRef<number | null>(null);
 
-  // Construir configuración por compás con métrica, subdivisión, stepsPerMeasure, startStep y endStep acumulativos
+  // Construir configuración por compás con métrica, subdivisión, beatSubdivisions, stepsPerMeasure, startStep y endStep acumulativos
   const buildMeasureConfigList = useCallback(
     (
       count: number,
@@ -836,6 +866,7 @@ export const ExerciseBuilder: React.FC = () => {
           patternColor: string;
           timeSignature?: string;
           subdivision?: string;
+          beatSubdivisions?: string[];
           stepsPerMeasure?: number;
         }
       >,
@@ -854,10 +885,21 @@ export const ExerciseBuilder: React.FC = () => {
         const resolvedSub = normalizeSubdivisionKey(
           assign?.subdivision || pat?.subdivision || fallbackSub || '1/16'
         );
-        const resolvedSteps =
-          assign?.stepsPerMeasure ||
-          pat?.stepsPerMeasure ||
-          calculateStepsForMeasure(resolvedTimeSig, resolvedSub);
+        const rawBeatSubs = isMixedBeatSubdivisions(assign?.beatSubdivisions)
+          ? assign?.beatSubdivisions
+          : isMixedBeatSubdivisions(pat?.beatSubdivisions)
+            ? pat?.beatSubdivisions
+            : undefined;
+        const resolvedBeatSubs = normalizeBeatSubdivisions(
+          rawBeatSubs,
+          resolvedTimeSig,
+          resolvedSub
+        );
+        const resolvedSteps = resolvedBeatSubs
+          ? calculateMeasureSteps(resolvedTimeSig, resolvedSub, resolvedBeatSubs)
+          : assign?.stepsPerMeasure ||
+            pat?.stepsPerMeasure ||
+            calculateStepsForMeasure(resolvedTimeSig, resolvedSub);
         const startStep = cursor;
         const endStep = cursor + resolvedSteps;
         cursor = endStep;
@@ -868,6 +910,7 @@ export const ExerciseBuilder: React.FC = () => {
           patternColor: assign?.patternColor || pat?.color || 'cyan',
           timeSignature: resolvedTimeSig,
           subdivision: resolvedSub,
+          beatSubdivisions: resolvedBeatSubs,
           stepsPerMeasure: resolvedSteps,
           startStep,
           endStep,
@@ -990,6 +1033,7 @@ export const ExerciseBuilder: React.FC = () => {
         patternColor: cfg.patternColor,
         timeSignature: cfg.timeSignature || timeSignature,
         subdivision: cfg.subdivision,
+        beatSubdivisions: cfg.beatSubdivisions,
         stepsPerMeasure: cfg.stepsPerMeasure,
         startStep: cfg.startStep,
         endStep: cfg.endStep,
@@ -1008,6 +1052,7 @@ export const ExerciseBuilder: React.FC = () => {
               patternName: cfg.patternName,
               patternColor: cfg.patternColor,
               subdivision: cfg.subdivision,
+              beatSubdivisions: cfg.beatSubdivisions,
               stepsPerMeasure: cfg.stepsPerMeasure,
             };
           }),
@@ -1021,6 +1066,8 @@ export const ExerciseBuilder: React.FC = () => {
     const mEnd = activeMeasureConfig.endStep;
     const mSteps = activeMeasureConfig.stepsPerMeasure;
     const mSub = activeMeasureConfig.subdivision;
+    const mBeatSubs = activeMeasureConfig.beatSubdivisions;
+    const mTimeSig = activeMeasureConfig.timeSignature || timeSignature || '4/4';
     const relNotes = notes
       .filter((n) => n.step >= mStart && n.step < mEnd)
       .map((n) => {
@@ -1042,12 +1089,16 @@ export const ExerciseBuilder: React.FC = () => {
       const idx = prevBank.findIndex((p) => p.code === assignedCode);
       if (idx === -1) return prevBank;
       const oldFp = computeMeasureFingerprint({
+        timeSignature: prevBank[idx].timeSignature || mTimeSig,
         subdivision: prevBank[idx].subdivision,
+        beatSubdivisions: prevBank[idx].beatSubdivisions,
         stepsPerMeasure: prevBank[idx].stepsPerMeasure,
         notes: prevBank[idx].notes,
       });
       const newFp = computeMeasureFingerprint({
+        timeSignature: mTimeSig,
         subdivision: mSub,
+        beatSubdivisions: mBeatSubs,
         stepsPerMeasure: mSteps,
         notes: relNotes,
       });
@@ -1055,13 +1106,15 @@ export const ExerciseBuilder: React.FC = () => {
       const next = [...prevBank];
       next[idx] = {
         ...next[idx],
+        timeSignature: mTimeSig,
         subdivision: mSub,
+        beatSubdivisions: mBeatSubs ? [...mBeatSubs] : undefined,
         stepsPerMeasure: mSteps,
         notes: JSON.parse(JSON.stringify(relNotes)),
       };
       return next;
     });
-  }, [notes, activeMeasureConfig, editingPatternCode]);
+  }, [notes, activeMeasureConfig, editingPatternCode, timeSignature]);
 
   // Modal de Exportación a PDF Editorial
   const [isPrintModalOpen, setIsPrintModalOpen] = useState<boolean>(false);
@@ -1128,8 +1181,12 @@ export const ExerciseBuilder: React.FC = () => {
           } else if (parsed.measures && Array.isArray(parsed.measures) && parsed.measures.length > 0) {
             let runningStep = 0;
             loadedNotes = parsed.measures.flatMap((m: any) => {
+              const mTimeSig = m.timeSignature || defaultTimeSig;
               const mSub = normalizeSubdivisionKey(m.subdivision || defaultSub);
-              const mSteps = Number(m.stepsPerMeasure) || getStepsForSubdivision(mSub, defaultTimeSig);
+              const mBeatSubs = normalizeBeatSubdivisions(m.beatSubdivisions, mTimeSig, mSub);
+              const mSteps = mBeatSubs
+                ? calculateMeasureSteps(mTimeSig, mSub, mBeatSubs)
+                : Number(m.stepsPerMeasure) || getStepsForSubdivision(mSub, mTimeSig);
               const mStart = runningStep;
               runningStep += mSteps;
               return (m.notes || []).map((n: any) => {
@@ -1167,12 +1224,15 @@ export const ExerciseBuilder: React.FC = () => {
                   const pSub = normalizeSubdivisionKey(
                     p.subdivision || inferSubdivisionFromSteps(p.stepsPerMeasure ?? 16, defaultSub)
                   );
-                  const pSteps =
-                    Number(p.stepsPerMeasure) || calculateStepsForMeasure(pTimeSig, pSub);
+                  const pBeatSubs = normalizeBeatSubdivisions(p.beatSubdivisions, pTimeSig, pSub);
+                  const pSteps = pBeatSubs
+                    ? calculateMeasureSteps(pTimeSig, pSub, pBeatSubs)
+                    : Number(p.stepsPerMeasure) || calculateStepsForMeasure(pTimeSig, pSub);
                   return {
                     ...p,
                     timeSignature: pTimeSig,
                     subdivision: pSub,
+                    beatSubdivisions: pBeatSubs,
                     stepsPerMeasure: pSteps,
                   };
                 })
@@ -1202,6 +1262,7 @@ export const ExerciseBuilder: React.FC = () => {
                   patternColor: string;
                   timeSignature?: string;
                   subdivision?: string;
+                  beatSubdivisions?: string[];
                   stepsPerMeasure?: number;
                 }
               > = {};
@@ -1212,6 +1273,7 @@ export const ExerciseBuilder: React.FC = () => {
                   patternColor: item.patternColor,
                   timeSignature: item.timeSignature || defaultTimeSig,
                   subdivision: item.subdivision,
+                  beatSubdivisions: item.beatSubdivisions ? [...item.beatSubdivisions] : undefined,
                   stepsPerMeasure: item.stepsPerMeasure,
                 };
               });
@@ -1254,7 +1316,10 @@ export const ExerciseBuilder: React.FC = () => {
 
     try {
       if (typeof window === 'undefined') return;
-      const hasNotes = notes.length > 0 || patternBank.length > 1;
+      const hasNotes =
+        notes.length > 0 ||
+        patternBank.length > 1 ||
+        patternBank.some((p) => isMixedBeatSubdivisions(p.beatSubdivisions));
       if (hasNotes || title.trim() !== '') {
         const draftPayload = {
           title,
@@ -1400,7 +1465,7 @@ export const ExerciseBuilder: React.FC = () => {
     [measureAssignments]
   );
 
-  // Cambiar subdivisión de forma INDEPENDIENTE para el patrón/compás objetivo sin afectar otros patrones
+  // Cambiar subdivisión de forma INDEPENDIENTE para el patrón/compás objetivo sin afectar otros patrones (modo Uniforme)
   const handleChangeSubdivision = useCallback(
     (rawSubdivision: string, targetPatternCode?: string) => {
       const normalizedSub = normalizeSubdivisionKey(rawSubdivision);
@@ -1412,16 +1477,33 @@ export const ExerciseBuilder: React.FC = () => {
       const targetPat = patternBank.find((p) => p.code === targetCode);
       const targetTimeSig = targetPat?.timeSignature || activeMeasureConfig.timeSignature || timeSignature || '4/4';
       const newSteps = calculateStepsForMeasure(targetTimeSig, normalizedSub);
+      const newUniformLayout = getMeasureBeatLayout(targetTimeSig, normalizedSub, undefined);
 
       const byMeasure = extractRelativeNotesByMeasure(notes, measureConfigList);
+
+      const remapMeasureNotesToUniform = (
+        measureNotes: any[],
+        oldTimeSig: string,
+        oldSub: string,
+        oldBeatSubs: string[] | undefined,
+        oldSteps: number
+      ) => {
+        if (isMixedBeatSubdivisions(oldBeatSubs)) {
+          const oldLayout = getMeasureBeatLayout(oldTimeSig, oldSub, oldBeatSubs);
+          return remapNotesForBeatSubdivisionsChange(measureNotes, oldLayout, newUniformLayout);
+        }
+        return remapNotesToNewSubdivision(measureNotes, oldSteps, newSteps);
+      };
 
       if (measureEditMode === 'direct' && !targetPatternCode) {
         // En modo directo por compás, cambiar la subdivisión del compás actual (y su patrón asociado si aplica)
         const oldSteps = activeMeasureConfig.stepsPerMeasure;
-        byMeasure[currentMeasure] = remapNotesToNewSubdivision(
+        byMeasure[currentMeasure] = remapMeasureNotesToUniform(
           byMeasure[currentMeasure] || [],
-          oldSteps,
-          newSteps
+          activeMeasureConfig.timeSignature || targetTimeSig,
+          activeMeasureConfig.subdivision,
+          activeMeasureConfig.beatSubdivisions,
+          oldSteps
         );
         const nextAssignments = {
           ...measureAssignments,
@@ -1433,6 +1515,7 @@ export const ExerciseBuilder: React.FC = () => {
             }),
             timeSignature: targetTimeSig,
             subdivision: normalizedSub,
+            beatSubdivisions: undefined,
             stepsPerMeasure: newSteps,
           },
         };
@@ -1442,11 +1525,14 @@ export const ExerciseBuilder: React.FC = () => {
               ...p,
               timeSignature: targetTimeSig,
               subdivision: normalizedSub,
+              beatSubdivisions: undefined,
               stepsPerMeasure: newSteps,
-              notes: remapNotesToNewSubdivision(
+              notes: remapMeasureNotesToUniform(
                 p.notes || [],
-                p.stepsPerMeasure || oldSteps,
-                newSteps
+                p.timeSignature || targetTimeSig,
+                p.subdivision || '1/16',
+                p.beatSubdivisions,
+                p.stepsPerMeasure || oldSteps
               ),
             }
             : p
@@ -1459,6 +1545,7 @@ export const ExerciseBuilder: React.FC = () => {
           targetTimeSig
         );
         const rebuiltNotes = flattenMeasureNotes(byMeasure, newConfigList);
+        measureConfigListRef.current = newConfigList;
         activeNotesRef.current = rebuiltNotes;
         setPatternBank(nextBank);
         setMeasureAssignments(nextAssignments);
@@ -1470,25 +1557,36 @@ export const ExerciseBuilder: React.FC = () => {
       // En Modo Patrones + Arreglador: actualizar únicamente el patrón objetivo y los compases asignados a ese patrón
       const nextBank = patternBank.map((p) => {
         if (p.code !== targetCode) return p;
+        const oldPatTimeSig = p.timeSignature || targetTimeSig;
+        const oldPatSub = p.subdivision || '1/16';
         const oldPatSteps =
           p.stepsPerMeasure ||
-          calculateStepsForMeasure(p.timeSignature || targetTimeSig, p.subdivision || '1/16');
+          calculateMeasureSteps(oldPatTimeSig, oldPatSub, p.beatSubdivisions);
         return {
           ...p,
           timeSignature: targetTimeSig,
           subdivision: normalizedSub,
+          beatSubdivisions: undefined,
           stepsPerMeasure: newSteps,
-          notes: remapNotesToNewSubdivision(p.notes || [], oldPatSteps, newSteps),
+          notes: remapMeasureNotesToUniform(
+            p.notes || [],
+            oldPatTimeSig,
+            oldPatSub,
+            p.beatSubdivisions,
+            oldPatSteps
+          ),
         };
       });
 
       const nextAssignments = { ...measureAssignments };
       measureConfigList.forEach((cfg) => {
         if (cfg.patternCode === targetCode) {
-          byMeasure[cfg.measureIndex] = remapNotesToNewSubdivision(
+          byMeasure[cfg.measureIndex] = remapMeasureNotesToUniform(
             byMeasure[cfg.measureIndex] || [],
-            cfg.stepsPerMeasure,
-            newSteps
+            cfg.timeSignature || targetTimeSig,
+            cfg.subdivision,
+            cfg.beatSubdivisions,
+            cfg.stepsPerMeasure
           );
           nextAssignments[cfg.measureIndex] = {
             patternCode: cfg.patternCode,
@@ -1496,6 +1594,7 @@ export const ExerciseBuilder: React.FC = () => {
             patternColor: cfg.patternColor,
             timeSignature: targetTimeSig,
             subdivision: normalizedSub,
+            beatSubdivisions: undefined,
             stepsPerMeasure: newSteps,
           };
         } else if (!nextAssignments[cfg.measureIndex]) {
@@ -1505,6 +1604,7 @@ export const ExerciseBuilder: React.FC = () => {
             patternColor: cfg.patternColor,
             timeSignature: cfg.timeSignature,
             subdivision: cfg.subdivision,
+            beatSubdivisions: cfg.beatSubdivisions,
             stepsPerMeasure: cfg.stepsPerMeasure,
           };
         }
@@ -1519,6 +1619,7 @@ export const ExerciseBuilder: React.FC = () => {
       );
       const rebuiltNotes = flattenMeasureNotes(byMeasure, newConfigList);
 
+      measureConfigListRef.current = newConfigList;
       activeNotesRef.current = rebuiltNotes;
       setPatternBank(nextBank);
       setMeasureAssignments(nextAssignments);
@@ -1548,6 +1649,226 @@ export const ExerciseBuilder: React.FC = () => {
     ]
   );
 
+  // Alternar entre subdivisión Uniforme y Por Tiempo (Mixta) en un patrón
+  const handleTogglePatternMixedMode = useCallback(
+    (targetPatternCode: string, enableMixed: boolean) => {
+      const targetPat = patternBank.find((p) => p.code === targetPatternCode);
+      if (!targetPat) return;
+
+      const patTimeSig = targetPat.timeSignature || timeSignature || '4/4';
+      const patSub = normalizeSubdivisionKey(targetPat.subdivision || '1/16');
+
+      if (!enableMixed) {
+        // Volver a modo Uniforme usando la subdivisión global del patrón
+        handleChangeSubdivision(patSub, targetPatternCode);
+        return;
+      }
+
+      if (isMixedBeatSubdivisions(targetPat.beatSubdivisions)) {
+        return; // Ya está en modo mixto
+      }
+
+      // Activar modo Por Tiempo (Mixta): inicializar cada tiempo con la subdivisión actual del patrón
+      const beatCount = getBeatCountForTimeSignature(patTimeSig);
+      const spec = getTimeSignatureSpec(patTimeSig);
+      const defaultPerBeatSub =
+        spec.denominator === 8
+          ? patSub === '1/8'
+            ? '1/4'
+            : patSub === '1/16'
+              ? '1/8'
+              : patSub
+          : patSub;
+      const initialBeatSubs = Array.from({ length: beatCount }, () => defaultPerBeatSub);
+      const oldLayout = getMeasureBeatLayout(patTimeSig, patSub, undefined);
+      const newLayout = getMeasureBeatLayout(patTimeSig, patSub, initialBeatSubs);
+      const newSteps = newLayout.reduce((acc, b) => acc + b.steps, 0);
+
+      const byMeasure = extractRelativeNotesByMeasure(notes, measureConfigList);
+
+      const nextBank = patternBank.map((p) =>
+        p.code === targetPatternCode
+          ? {
+              ...p,
+              timeSignature: patTimeSig,
+              subdivision: patSub,
+              beatSubdivisions: initialBeatSubs,
+              stepsPerMeasure: newSteps,
+              notes: remapNotesForBeatSubdivisionsChange(p.notes || [], oldLayout, newLayout),
+            }
+          : p
+      );
+
+      const nextAssignments = { ...measureAssignments };
+      measureConfigList.forEach((cfg) => {
+        if (cfg.patternCode === targetPatternCode) {
+          byMeasure[cfg.measureIndex] = remapNotesForBeatSubdivisionsChange(
+            byMeasure[cfg.measureIndex] || [],
+            oldLayout,
+            newLayout
+          );
+          nextAssignments[cfg.measureIndex] = {
+            patternCode: cfg.patternCode,
+            patternName: cfg.patternName,
+            patternColor: cfg.patternColor,
+            timeSignature: patTimeSig,
+            subdivision: patSub,
+            beatSubdivisions: [...initialBeatSubs],
+            stepsPerMeasure: newSteps,
+          };
+        } else if (!nextAssignments[cfg.measureIndex]) {
+          nextAssignments[cfg.measureIndex] = {
+            patternCode: cfg.patternCode,
+            patternName: cfg.patternName,
+            patternColor: cfg.patternColor,
+            timeSignature: cfg.timeSignature,
+            subdivision: cfg.subdivision,
+            beatSubdivisions: cfg.beatSubdivisions,
+            stepsPerMeasure: cfg.stepsPerMeasure,
+          };
+        }
+      });
+
+      const newConfigList = buildMeasureConfigList(
+        totalMeasures,
+        nextAssignments,
+        nextBank,
+        subdivision,
+        timeSignature
+      );
+      const rebuiltNotes = flattenMeasureNotes(byMeasure, newConfigList);
+
+      measureConfigListRef.current = newConfigList;
+      activeNotesRef.current = rebuiltNotes;
+      setPatternBank(nextBank);
+      setMeasureAssignments(nextAssignments);
+      setNotes(rebuiltNotes);
+      toast.info(
+        `Subdivisión Mixta por Tiempo activada en ${targetPatternCode} (${formatBeatSubdivisionsSummary(patTimeSig, patSub, initialBeatSubs, newSteps)}).`
+      );
+    },
+    [
+      patternBank,
+      timeSignature,
+      handleChangeSubdivision,
+      extractRelativeNotesByMeasure,
+      notes,
+      measureConfigList,
+      measureAssignments,
+      buildMeasureConfigList,
+      totalMeasures,
+      subdivision,
+      flattenMeasureNotes,
+    ]
+  );
+
+  // Cambiar la subdivisión de UN tiempo específico (T1, T2, T3, T4...) preservando intactas las notas de los demás tiempos
+  const handleChangeBeatSubdivision = useCallback(
+    (targetPatternCode: string, beatIndex: number, rawBeatSub: string) => {
+      const normalizedBeatSub = normalizeSubdivisionKey(rawBeatSub);
+      const targetPat = patternBank.find((p) => p.code === targetPatternCode);
+      if (!targetPat) return;
+
+      const patTimeSig = targetPat.timeSignature || timeSignature || '4/4';
+      const patSub = normalizeSubdivisionKey(targetPat.subdivision || '1/16');
+      const beatCount = getBeatCountForTimeSignature(patTimeSig);
+      if (beatIndex < 0 || beatIndex >= beatCount) return;
+
+      const currentBeatSubs =
+        normalizeBeatSubdivisions(targetPat.beatSubdivisions, patTimeSig, patSub) ||
+        Array.from({ length: beatCount }, () => patSub);
+
+      const oldLayout = getMeasureBeatLayout(
+        patTimeSig,
+        patSub,
+        targetPat.beatSubdivisions
+      );
+
+      const nextBeatSubs = [...currentBeatSubs];
+      nextBeatSubs[beatIndex] = normalizedBeatSub;
+
+      const newLayout = getMeasureBeatLayout(patTimeSig, patSub, nextBeatSubs);
+      const newSteps = newLayout.reduce((acc, b) => acc + b.steps, 0);
+
+      const byMeasure = extractRelativeNotesByMeasure(notes, measureConfigList);
+
+      const nextBank = patternBank.map((p) =>
+        p.code === targetPatternCode
+          ? {
+              ...p,
+              timeSignature: patTimeSig,
+              subdivision: patSub,
+              beatSubdivisions: nextBeatSubs,
+              stepsPerMeasure: newSteps,
+              notes: remapNotesForBeatSubdivisionsChange(p.notes || [], oldLayout, newLayout),
+            }
+          : p
+      );
+
+      const nextAssignments = { ...measureAssignments };
+      measureConfigList.forEach((cfg) => {
+        if (cfg.patternCode === targetPatternCode) {
+          const cfgOldLayout = getMeasureBeatLayout(
+            cfg.timeSignature || patTimeSig,
+            cfg.subdivision,
+            cfg.beatSubdivisions
+          );
+          byMeasure[cfg.measureIndex] = remapNotesForBeatSubdivisionsChange(
+            byMeasure[cfg.measureIndex] || [],
+            cfgOldLayout,
+            newLayout
+          );
+          nextAssignments[cfg.measureIndex] = {
+            patternCode: cfg.patternCode,
+            patternName: cfg.patternName,
+            patternColor: cfg.patternColor,
+            timeSignature: patTimeSig,
+            subdivision: patSub,
+            beatSubdivisions: [...nextBeatSubs],
+            stepsPerMeasure: newSteps,
+          };
+        } else if (!nextAssignments[cfg.measureIndex]) {
+          nextAssignments[cfg.measureIndex] = {
+            patternCode: cfg.patternCode,
+            patternName: cfg.patternName,
+            patternColor: cfg.patternColor,
+            timeSignature: cfg.timeSignature,
+            subdivision: cfg.subdivision,
+            beatSubdivisions: cfg.beatSubdivisions,
+            stepsPerMeasure: cfg.stepsPerMeasure,
+          };
+        }
+      });
+
+      const newConfigList = buildMeasureConfigList(
+        totalMeasures,
+        nextAssignments,
+        nextBank,
+        subdivision,
+        timeSignature
+      );
+      const rebuiltNotes = flattenMeasureNotes(byMeasure, newConfigList);
+
+      measureConfigListRef.current = newConfigList;
+      activeNotesRef.current = rebuiltNotes;
+      setPatternBank(nextBank);
+      setMeasureAssignments(nextAssignments);
+      setNotes(rebuiltNotes);
+    },
+    [
+      patternBank,
+      timeSignature,
+      extractRelativeNotesByMeasure,
+      notes,
+      measureConfigList,
+      measureAssignments,
+      buildMeasureConfigList,
+      totalMeasures,
+      subdivision,
+      flattenMeasureNotes,
+    ]
+  );
+
   // Cambiar métrica de forma INDEPENDIENTE para el patrón/compás objetivo sin alterar otros patrones
   const handleChangePatternTimeSignature = useCallback(
     (newTimeSig: string, targetPatternCode?: string) => {
@@ -1558,20 +1879,32 @@ export const ExerciseBuilder: React.FC = () => {
         'P1';
 
       const targetPat = patternBank.find((p) => p.code === targetCode);
+      const oldTimeSig = targetPat?.timeSignature || activeMeasureConfig.timeSignature || timeSignature || '4/4';
       const patSub = normalizeSubdivisionKey(
         targetPat?.subdivision || activeMeasureConfig.subdivision || subdivision || '1/16'
       );
-      const newSteps = calculateStepsForMeasure(newTimeSig, patSub);
+      const oldBeatSubs = targetPat?.beatSubdivisions || activeMeasureConfig.beatSubdivisions;
+      const newBeatSubs = normalizeBeatSubdivisions(oldBeatSubs, newTimeSig, patSub);
+      const newSteps = calculateMeasureSteps(newTimeSig, patSub, newBeatSubs);
+
+      const oldLayout = getMeasureBeatLayout(oldTimeSig, patSub, oldBeatSubs);
+      const newLayout = getMeasureBeatLayout(newTimeSig, patSub, newBeatSubs);
 
       const byMeasure = extractRelativeNotesByMeasure(notes, measureConfigList);
+
+      const remapForNewTimeSig = (measureNotes: any[], oldSteps: number) => {
+        if (isMixedBeatSubdivisions(oldBeatSubs) || isMixedBeatSubdivisions(newBeatSubs)) {
+          return remapNotesForBeatSubdivisionsChange(measureNotes, oldLayout, newLayout);
+        }
+        return remapNotesToNewSubdivision(measureNotes, oldSteps, newSteps);
+      };
 
       if (measureEditMode === 'direct' && !targetPatternCode) {
         // En modo directo por compás, cambiar la métrica del compás actual
         const oldSteps = activeMeasureConfig.stepsPerMeasure;
-        byMeasure[currentMeasure] = remapNotesToNewSubdivision(
+        byMeasure[currentMeasure] = remapForNewTimeSig(
           byMeasure[currentMeasure] || [],
-          oldSteps,
-          newSteps
+          oldSteps
         );
         const nextAssignments = {
           ...measureAssignments,
@@ -1583,6 +1916,7 @@ export const ExerciseBuilder: React.FC = () => {
             }),
             timeSignature: newTimeSig,
             subdivision: patSub,
+            beatSubdivisions: newBeatSubs ? [...newBeatSubs] : undefined,
             stepsPerMeasure: newSteps,
           },
         };
@@ -1592,11 +1926,11 @@ export const ExerciseBuilder: React.FC = () => {
               ...p,
               timeSignature: newTimeSig,
               subdivision: patSub,
+              beatSubdivisions: newBeatSubs ? [...newBeatSubs] : undefined,
               stepsPerMeasure: newSteps,
-              notes: remapNotesToNewSubdivision(
+              notes: remapForNewTimeSig(
                 p.notes || [],
-                p.stepsPerMeasure || oldSteps,
-                newSteps
+                p.stepsPerMeasure || oldSteps
               ),
             }
             : p
@@ -1609,6 +1943,7 @@ export const ExerciseBuilder: React.FC = () => {
           newTimeSig
         );
         const rebuiltNotes = flattenMeasureNotes(byMeasure, newConfigList);
+        measureConfigListRef.current = newConfigList;
         activeNotesRef.current = rebuiltNotes;
         setPatternBank(nextBank);
         setMeasureAssignments(nextAssignments);
@@ -1625,23 +1960,23 @@ export const ExerciseBuilder: React.FC = () => {
         if (p.code !== targetCode) return p;
         const oldPatSteps =
           p.stepsPerMeasure ||
-          calculateStepsForMeasure(p.timeSignature || timeSignature, p.subdivision || '1/16');
+          calculateMeasureSteps(p.timeSignature || timeSignature, p.subdivision || '1/16', p.beatSubdivisions);
         return {
           ...p,
           timeSignature: newTimeSig,
           subdivision: patSub,
+          beatSubdivisions: newBeatSubs ? [...newBeatSubs] : undefined,
           stepsPerMeasure: newSteps,
-          notes: remapNotesToNewSubdivision(p.notes || [], oldPatSteps, newSteps),
+          notes: remapForNewTimeSig(p.notes || [], oldPatSteps),
         };
       });
 
       const nextAssignments = { ...measureAssignments };
       measureConfigList.forEach((cfg) => {
         if (cfg.patternCode === targetCode) {
-          byMeasure[cfg.measureIndex] = remapNotesToNewSubdivision(
+          byMeasure[cfg.measureIndex] = remapForNewTimeSig(
             byMeasure[cfg.measureIndex] || [],
-            cfg.stepsPerMeasure,
-            newSteps
+            cfg.stepsPerMeasure
           );
           nextAssignments[cfg.measureIndex] = {
             patternCode: cfg.patternCode,
@@ -1649,6 +1984,7 @@ export const ExerciseBuilder: React.FC = () => {
             patternColor: cfg.patternColor,
             timeSignature: newTimeSig,
             subdivision: patSub,
+            beatSubdivisions: newBeatSubs ? [...newBeatSubs] : undefined,
             stepsPerMeasure: newSteps,
           };
         } else if (!nextAssignments[cfg.measureIndex]) {
@@ -1658,6 +1994,7 @@ export const ExerciseBuilder: React.FC = () => {
             patternColor: cfg.patternColor,
             timeSignature: cfg.timeSignature,
             subdivision: cfg.subdivision,
+            beatSubdivisions: cfg.beatSubdivisions,
             stepsPerMeasure: cfg.stepsPerMeasure,
           };
         }
@@ -1672,6 +2009,7 @@ export const ExerciseBuilder: React.FC = () => {
       );
       const rebuiltNotes = flattenMeasureNotes(byMeasure, newConfigList);
 
+      measureConfigListRef.current = newConfigList;
       activeNotesRef.current = rebuiltNotes;
       setPatternBank(nextBank);
       setMeasureAssignments(nextAssignments);
@@ -1783,8 +2121,10 @@ export const ExerciseBuilder: React.FC = () => {
 
       const patTimeSig = pat.timeSignature || timeSignature || '4/4';
       const patSub = normalizeSubdivisionKey(pat.subdivision || '1/16');
-      const patSteps =
-        pat.stepsPerMeasure || calculateStepsForMeasure(patTimeSig, patSub);
+      const patBeatSubs = normalizeBeatSubdivisions(pat.beatSubdivisions, patTimeSig, patSub);
+      const patSteps = patBeatSubs
+        ? calculateMeasureSteps(patTimeSig, patSub, patBeatSubs)
+        : pat.stepsPerMeasure || calculateStepsForMeasure(patTimeSig, patSub);
 
       setTimeSignature(patTimeSig);
       setSubdivision(patSub as SubdivisionType);
@@ -1810,6 +2150,7 @@ export const ExerciseBuilder: React.FC = () => {
           patternColor: pat.color,
           timeSignature: patTimeSig,
           subdivision: patSub,
+          beatSubdivisions: patBeatSubs ? [...patBeatSubs] : undefined,
           stepsPerMeasure: patSteps,
         };
         setMeasureAssignments(nextAssignments);
@@ -1821,6 +2162,7 @@ export const ExerciseBuilder: React.FC = () => {
           patternColor: pat.color,
           timeSignature: patTimeSig,
           subdivision: patSub,
+          beatSubdivisions: patBeatSubs ? [...patBeatSubs] : undefined,
           stepsPerMeasure: patSteps,
         };
         setMeasureAssignments(nextAssignments);
@@ -1851,6 +2193,7 @@ export const ExerciseBuilder: React.FC = () => {
         timeSignature
       );
       const rebuiltNotes = flattenMeasureNotes(byMeasure, newConfigList);
+      measureConfigListRef.current = newConfigList;
       activeNotesRef.current = rebuiltNotes;
       setNotes(rebuiltNotes);
 
@@ -1883,8 +2226,16 @@ export const ExerciseBuilder: React.FC = () => {
           ? activeMeasureConfig.subdivision
           : pat.subdivision || '1/16'
       );
-      const patSteps =
+      const patBeatSubs = normalizeBeatSubdivisions(
         activeMeasureConfig.patternCode === code
+          ? activeMeasureConfig.beatSubdivisions ?? pat.beatSubdivisions
+          : pat.beatSubdivisions,
+        patTimeSig,
+        patSub
+      );
+      const patSteps = patBeatSubs
+        ? calculateMeasureSteps(patTimeSig, patSub, patBeatSubs)
+        : activeMeasureConfig.patternCode === code
           ? activeMeasureConfig.stepsPerMeasure
           : pat.stepsPerMeasure || calculateStepsForMeasure(patTimeSig, patSub);
 
@@ -1915,6 +2266,7 @@ export const ExerciseBuilder: React.FC = () => {
             patternColor: pat.color,
             timeSignature: patTimeSig,
             subdivision: patSub,
+            beatSubdivisions: patBeatSubs ? [...patBeatSubs] : undefined,
             stepsPerMeasure: patSteps,
           };
           byMeasure[mIdx] = sourceRelNotes.map((n: any) => {
@@ -1938,12 +2290,13 @@ export const ExerciseBuilder: React.FC = () => {
         timeSignature
       );
       const rebuiltNotes = flattenMeasureNotes(byMeasure, newConfigList);
+      measureConfigListRef.current = newConfigList;
       activeNotesRef.current = rebuiltNotes;
       setMeasureAssignments(nextAssignments);
       setNotes(rebuiltNotes);
 
       toast.success(
-        `Patrón ${pat.code} ("${pat.name}" • ${patTimeSig} • ${patSub}) sincronizado en ${syncedMeasuresCount} ${syncedMeasuresCount === 1 ? 'compás' : 'compases'
+        `Patrón ${pat.code} ("${pat.name}" • ${formatBeatSubdivisionsSummary(patTimeSig, patSub, patBeatSubs, patSteps)}) sincronizado en ${syncedMeasuresCount} ${syncedMeasuresCount === 1 ? 'compás' : 'compases'
         }.`
       );
     },
@@ -1971,8 +2324,10 @@ export const ExerciseBuilder: React.FC = () => {
 
       const patTimeSig = pat.timeSignature || timeSignature || '4/4';
       const patSub = normalizeSubdivisionKey(pat.subdivision || '1/16');
-      const patSteps =
-        pat.stepsPerMeasure || calculateStepsForMeasure(patTimeSig, patSub);
+      const patBeatSubs = normalizeBeatSubdivisions(pat.beatSubdivisions, patTimeSig, patSub);
+      const patSteps = patBeatSubs
+        ? calculateMeasureSteps(patTimeSig, patSub, patBeatSubs)
+        : pat.stepsPerMeasure || calculateStepsForMeasure(patTimeSig, patSub);
 
       const newIdx = totalMeasuresRef.current;
       const mStart = totalSteps;
@@ -1988,6 +2343,7 @@ export const ExerciseBuilder: React.FC = () => {
           patternColor: pat.color,
           timeSignature: patTimeSig,
           subdivision: patSub,
+          beatSubdivisions: patBeatSubs ? [...patBeatSubs] : undefined,
           stepsPerMeasure: patSteps,
         },
       }));
@@ -2026,8 +2382,10 @@ export const ExerciseBuilder: React.FC = () => {
 
       const patTimeSig = pat.timeSignature || timeSignature || '4/4';
       const patSub = normalizeSubdivisionKey(pat.subdivision || '1/16');
-      const patSteps =
-        pat.stepsPerMeasure || calculateStepsForMeasure(patTimeSig, patSub);
+      const patBeatSubs = normalizeBeatSubdivisions(pat.beatSubdivisions, patTimeSig, patSub);
+      const patSteps = patBeatSubs
+        ? calculateMeasureSteps(patTimeSig, patSub, patBeatSubs)
+        : pat.stepsPerMeasure || calculateStepsForMeasure(patTimeSig, patSub);
 
       const byMeasure = extractRelativeNotesByMeasure(notes, measureConfigList);
       byMeasure[mIdx] = (pat.notes || []).map((n: any) => {
@@ -2049,6 +2407,7 @@ export const ExerciseBuilder: React.FC = () => {
           patternColor: pat.color,
           timeSignature: patTimeSig,
           subdivision: patSub,
+          beatSubdivisions: patBeatSubs ? [...patBeatSubs] : undefined,
           stepsPerMeasure: patSteps,
         },
       };
@@ -2102,7 +2461,9 @@ export const ExerciseBuilder: React.FC = () => {
           patternCode: string;
           patternName: string;
           patternColor: string;
+          timeSignature?: string;
           subdivision?: string;
+          beatSubdivisions?: string[];
           stepsPerMeasure?: number;
         }
       > = {};
@@ -2115,15 +2476,20 @@ export const ExerciseBuilder: React.FC = () => {
             patternBank.find((p) => p.code === activeBrushPatternCode) ||
             patternBank[mIdx % Math.max(1, patternBank.length)] ||
             patternBank[0];
+          const pTimeSig = fallbackPat?.timeSignature || timeSignature || '4/4';
           const pSub = normalizeSubdivisionKey(fallbackPat?.subdivision || '1/16');
-          const pSteps =
-            fallbackPat?.stepsPerMeasure ||
-            getStepsForSubdivision(pSub, timeSignature);
+          const pBeatSubs = normalizeBeatSubdivisions(fallbackPat?.beatSubdivisions, pTimeSig, pSub);
+          const pSteps = pBeatSubs
+            ? calculateMeasureSteps(pTimeSig, pSub, pBeatSubs)
+            : fallbackPat?.stepsPerMeasure ||
+              getStepsForSubdivision(pSub, pTimeSig);
           nextAssignments[mIdx] = {
             patternCode: fallbackPat?.code || 'P1',
             patternName: fallbackPat?.name || 'Patrón 1',
             patternColor: fallbackPat?.color || 'cyan',
+            timeSignature: pTimeSig,
             subdivision: pSub,
+            beatSubdivisions: pBeatSubs ? [...pBeatSubs] : undefined,
             stepsPerMeasure: pSteps,
           };
           byMeasure[mIdx] = (fallbackPat?.notes || []).map((n: any) => {
@@ -2186,7 +2552,9 @@ export const ExerciseBuilder: React.FC = () => {
         patternCode: string;
         patternName: string;
         patternColor: string;
+        timeSignature?: string;
         subdivision?: string;
+        beatSubdivisions?: string[];
         stepsPerMeasure?: number;
       }
     > = {};
@@ -2198,15 +2566,20 @@ export const ExerciseBuilder: React.FC = () => {
         Math.floor((mIdx * patternBank.length) / targetLen)
       );
       const pat = patternBank[patIdx];
+      const pTimeSig = pat.timeSignature || timeSignature || '4/4';
       const pSub = normalizeSubdivisionKey(pat.subdivision || '1/16');
-      const pSteps =
-        pat.stepsPerMeasure || getStepsForSubdivision(pSub, timeSignature);
+      const pBeatSubs = normalizeBeatSubdivisions(pat.beatSubdivisions, pTimeSig, pSub);
+      const pSteps = pBeatSubs
+        ? calculateMeasureSteps(pTimeSig, pSub, pBeatSubs)
+        : pat.stepsPerMeasure || getStepsForSubdivision(pSub, pTimeSig);
 
       nextAssignments[mIdx] = {
         patternCode: pat.code,
         patternName: pat.name,
         patternColor: pat.color,
+        timeSignature: pTimeSig,
         subdivision: pSub,
+        beatSubdivisions: pBeatSubs ? [...pBeatSubs] : undefined,
         stepsPerMeasure: pSteps,
       };
 
@@ -2283,7 +2656,9 @@ export const ExerciseBuilder: React.FC = () => {
           patternCode: string;
           patternName: string;
           patternColor: string;
+          timeSignature?: string;
           subdivision?: string;
+          beatSubdivisions?: string[];
           stepsPerMeasure?: number;
         }
       > = {};
@@ -2298,7 +2673,9 @@ export const ExerciseBuilder: React.FC = () => {
             patternCode: oldCfg?.patternCode || fallbackPat.code,
             patternName: oldCfg?.patternName || fallbackPat.name,
             patternColor: oldCfg?.patternColor || fallbackPat.color,
+            timeSignature: oldCfg?.timeSignature || fallbackPat.timeSignature || timeSignature,
             subdivision: oldCfg?.subdivision || fallbackPat.subdivision || '1/16',
+            beatSubdivisions: oldCfg?.beatSubdivisions || fallbackPat.beatSubdivisions,
             stepsPerMeasure:
               oldCfg?.stepsPerMeasure || fallbackPat.stepsPerMeasure || 16,
           };
@@ -2306,15 +2683,20 @@ export const ExerciseBuilder: React.FC = () => {
         });
       } else {
         // Si todos los compases usaban el patrón eliminado, dejar 1 compás con el primer patrón restante
+        const fbTimeSig = fallbackPat.timeSignature || timeSignature || '4/4';
         const fbSub = normalizeSubdivisionKey(fallbackPat.subdivision || '1/16');
-        const fbSteps =
-          fallbackPat.stepsPerMeasure || getStepsForSubdivision(fbSub, timeSignature);
+        const fbBeatSubs = normalizeBeatSubdivisions(fallbackPat.beatSubdivisions, fbTimeSig, fbSub);
+        const fbSteps = fbBeatSubs
+          ? calculateMeasureSteps(fbTimeSig, fbSub, fbBeatSubs)
+          : fallbackPat.stepsPerMeasure || getStepsForSubdivision(fbSub, fbTimeSig);
         nextTotalMeasures = 1;
         nextAssignments[0] = {
           patternCode: fallbackPat.code,
           patternName: fallbackPat.name,
           patternColor: fallbackPat.color,
+          timeSignature: fbTimeSig,
           subdivision: fbSub,
+          beatSubdivisions: fbBeatSubs ? [...fbBeatSubs] : undefined,
           stepsPerMeasure: fbSteps,
         };
         nextByMeasure[0] = (fallbackPat.notes || []).map((n: any) => {
@@ -2612,16 +2994,21 @@ export const ExerciseBuilder: React.FC = () => {
     totalMeasuresRef.current = nextIdx + 1;
     currentMeasureRef.current = nextIdx;
     if (activePat) {
+      const pTimeSig = activePat.timeSignature || timeSignature || '4/4';
       const pSub = normalizeSubdivisionKey(activePat.subdivision || '1/16');
-      const pSteps =
-        activePat.stepsPerMeasure || getStepsForSubdivision(pSub, timeSignature);
+      const pBeatSubs = normalizeBeatSubdivisions(activePat.beatSubdivisions, pTimeSig, pSub);
+      const pSteps = pBeatSubs
+        ? calculateMeasureSteps(pTimeSig, pSub, pBeatSubs)
+        : activePat.stepsPerMeasure || getStepsForSubdivision(pSub, pTimeSig);
       setMeasureAssignments((prev) => ({
         ...prev,
         [nextIdx]: {
           patternCode: activePat.code,
           patternName: activePat.name,
           patternColor: activePat.color,
+          timeSignature: pTimeSig,
           subdivision: pSub,
+          beatSubdivisions: pBeatSubs ? [...pBeatSubs] : undefined,
           stepsPerMeasure: pSteps,
         },
       }));
@@ -2648,7 +3035,9 @@ export const ExerciseBuilder: React.FC = () => {
       patternCode: activeMeasureConfig.patternCode,
       patternName: activeMeasureConfig.patternName,
       patternColor: activeMeasureConfig.patternColor,
+      timeSignature: activeMeasureConfig.timeSignature,
       subdivision: activeMeasureConfig.subdivision,
+      beatSubdivisions: activeMeasureConfig.beatSubdivisions ? [...activeMeasureConfig.beatSubdivisions] : undefined,
       stepsPerMeasure: activeMeasureConfig.stepsPerMeasure,
     };
     setMeasureAssignments((prev) => ({
@@ -2684,7 +3073,9 @@ export const ExerciseBuilder: React.FC = () => {
         patternCode: string;
         patternName: string;
         patternColor: string;
+        timeSignature?: string;
         subdivision?: string;
+        beatSubdivisions?: string[];
         stepsPerMeasure?: number;
       }
     > = {};
@@ -3650,6 +4041,9 @@ export const ExerciseBuilder: React.FC = () => {
   const playStartStepRef = useRef(0);
   const anchorStepRef = useRef(0);
   const anchorAudioTimeRef = useRef(0);
+  const scheduledEventsRef = useRef<
+    Array<{ step: number; startTime: number; endTime: number; measureIndex: number }>
+  >([]);
   const lastDrumStickingRef = useRef<Record<string, { sticking: string; step: number; accent: boolean }>>({});
   const timerIdRef = useRef<number | null>(null);
   const rafIdRef = useRef<number | null>(null);
@@ -3684,11 +4078,24 @@ export const ExerciseBuilder: React.FC = () => {
   const isBeatStep = useCallback(
     (stepNumber: number) => {
       const cfg = getMeasureCfgForGlobalStep(stepNumber);
-      const mSteps = Math.max(1, cfg.stepsPerMeasure);
-      const stepInMeasure = stepNumber - cfg.startStep;
+      const stepInMeasure = Math.max(0, stepNumber - cfg.startStep);
       const mTimeSig = cfg.timeSignature || timeSignatureRef.current || '4/4';
       const spec = getTimeSignatureSpec(mTimeSig);
 
+      if (isMixedBeatSubdivisions(cfg.beatSubdivisions)) {
+        const pos = getStepBeatPosition(
+          stepInMeasure,
+          mTimeSig,
+          cfg.subdivision,
+          cfg.beatSubdivisions
+        );
+        if (spec.denominator === 8) {
+          return pos.isBeatStart && (spec.accentBeats || [0]).includes(pos.beatIndex);
+        }
+        return pos.isBeatStart;
+      }
+
+      const mSteps = Math.max(1, cfg.stepsPerMeasure);
       if (spec.denominator === 8) {
         const stepsPerEighth = Math.max(1, Math.round(mSteps / spec.numerator));
         const eighthIndex = Math.floor(stepInMeasure / stepsPerEighth);
@@ -3710,19 +4117,23 @@ export const ExerciseBuilder: React.FC = () => {
     [getMeasureCfgForGlobalStep]
   );
 
-  // Duración del paso en segundos según el stepsPerMeasure y métrica propios del compás actual
+  // Duración exacta del paso en segundos según el tiempo (beatIndex) y subdivisión de ese tiempo
   const getStepDuration = useCallback(
     (forGlobalStep?: number) => {
-      const beatDuration = 60 / bpmRef.current;
       const targetStep =
         forGlobalStep !== undefined ? forGlobalStep : playStepRef.current;
       const cfg = getMeasureCfgForGlobalStep(targetStep);
-      const mSteps = Math.max(1, cfg.stepsPerMeasure);
+      const stepInMeasure = Math.max(0, targetStep - cfg.startStep);
       const mTimeSig = cfg.timeSignature || timeSignatureRef.current || '4/4';
-      const spec = getTimeSignatureSpec(mTimeSig);
 
-      const measureDurationSec = beatDuration * spec.quarterNoteBeats;
-      return measureDurationSec / mSteps;
+      const timing = getStepTimingInMeasure(
+        stepInMeasure,
+        bpmRef.current,
+        mTimeSig,
+        cfg.subdivision,
+        cfg.beatSubdivisions
+      );
+      return timing.stepDuration;
     },
     [getMeasureCfgForGlobalStep]
   );
@@ -4009,13 +4420,28 @@ export const ExerciseBuilder: React.FC = () => {
     while (nextNoteTimeRef.current < audioCtx.currentTime + 0.08) {
       const currentStep = playStepRef.current;
       const hitTime = nextNoteTimeRef.current;
+      const stepDur = getStepDuration(currentStep);
+      const stepCfg = getMeasureCfgForGlobalStep(currentStep);
 
       anchorStepRef.current = currentStep;
       anchorAudioTimeRef.current = hitTime;
 
+      scheduledEventsRef.current.push({
+        step: currentStep,
+        startTime: hitTime,
+        endTime: hitTime + stepDur,
+        measureIndex: stepCfg.measureIndex,
+      });
+      if (scheduledEventsRef.current.length > 64) {
+        const cutoff = audioCtx.currentTime - 0.5;
+        scheduledEventsRef.current = scheduledEventsRef.current.filter(
+          (ev) => ev.endTime >= cutoff
+        );
+      }
+
       scheduleStep(currentStep, hitTime);
 
-      nextNoteTimeRef.current += getStepDuration(currentStep);
+      nextNoteTimeRef.current += stepDur;
       playStepRef.current += 1;
 
       if (lockedMeasure !== null) {
@@ -4035,7 +4461,7 @@ export const ExerciseBuilder: React.FC = () => {
     if (isPlayingRef.current) {
       timerIdRef.current = window.setTimeout(schedulerLoop, 20);
     }
-  }, [getStepDuration, scheduleStep]);
+  }, [getStepDuration, getMeasureCfgForGlobalStep, scheduleStep]);
 
   const updateVisualProgress = useCallback(() => {
     if (!isPlayingRef.current) return;
@@ -4053,24 +4479,42 @@ export const ExerciseBuilder: React.FC = () => {
     const lockedMeasure = loopSingleMeasureRef.current;
 
     if (audioCtx && anchorAudioTimeRef.current > 0) {
-      const stepDuration = getStepDuration(anchorStepRef.current);
-      const deltaFromAnchor = audioCtx.currentTime - anchorAudioTimeRef.current;
-      const exactStep = anchorStepRef.current + deltaFromAnchor / stepDuration;
+      const now = audioCtx.currentTime;
+      const queue = scheduledEventsRef.current;
+      let matchedStep: number | null = null;
+
+      for (let i = queue.length - 1; i >= 0; i--) {
+        if (queue[i].startTime <= now) {
+          matchedStep = queue[i].step;
+          break;
+        }
+      }
+      if (matchedStep === null && queue.length > 0) {
+        matchedStep = queue[0].step;
+      }
 
       let currentGlobalStep: number;
-      if (lockedMeasure !== null) {
-        const lockedCfg = measureConfigListRef.current[lockedMeasure];
-        const minStep = lockedCfg ? lockedCfg.startStep : 0;
-        const mSteps = lockedCfg
-          ? Math.max(1, lockedCfg.stepsPerMeasure)
-          : Math.max(1, stepsPerMeasureRef.current);
-        const stepInLocked =
-          ((Math.floor(exactStep - minStep) % mSteps) + mSteps) % mSteps;
-        currentGlobalStep = minStep + stepInLocked;
+      if (matchedStep !== null) {
+        currentGlobalStep = matchedStep;
       } else {
-        currentGlobalStep =
-          ((Math.floor(exactStep) % liveTotalSteps) + liveTotalSteps) %
-          liveTotalSteps;
+        const stepDuration = getStepDuration(anchorStepRef.current);
+        const deltaFromAnchor = now - anchorAudioTimeRef.current;
+        const exactStep = anchorStepRef.current + deltaFromAnchor / stepDuration;
+
+        if (lockedMeasure !== null) {
+          const lockedCfg = measureConfigListRef.current[lockedMeasure];
+          const minStep = lockedCfg ? lockedCfg.startStep : 0;
+          const mSteps = lockedCfg
+            ? Math.max(1, lockedCfg.stepsPerMeasure)
+            : Math.max(1, stepsPerMeasureRef.current);
+          const stepInLocked =
+            ((Math.floor(exactStep - minStep) % mSteps) + mSteps) % mSteps;
+          currentGlobalStep = minStep + stepInLocked;
+        } else {
+          currentGlobalStep =
+            ((Math.floor(exactStep) % liveTotalSteps) + liveTotalSteps) %
+            liveTotalSteps;
+        }
       }
 
       setPlaybackActiveStep(currentGlobalStep);
@@ -4127,6 +4571,7 @@ export const ExerciseBuilder: React.FC = () => {
       playStartStepRef.current = initialStep;
       anchorStepRef.current = initialStep;
       anchorAudioTimeRef.current = startTime;
+      scheduledEventsRef.current = [];
       lastDrumStickingRef.current = {};
       setPlaybackActiveStep(initialStep);
 
@@ -4170,6 +4615,7 @@ export const ExerciseBuilder: React.FC = () => {
     playStartStepRef.current = initialStep;
     anchorStepRef.current = initialStep;
     anchorAudioTimeRef.current = startTime;
+    scheduledEventsRef.current = [];
     lastDrumStickingRef.current = {};
     setPlaybackActiveStep(initialStep);
 
@@ -4189,6 +4635,7 @@ export const ExerciseBuilder: React.FC = () => {
     audioStartTimeRef.current = 0;
     anchorStepRef.current = 0;
     anchorAudioTimeRef.current = 0;
+    scheduledEventsRef.current = [];
     lastDrumStickingRef.current = {};
     setPlaybackActiveStep(0);
   };
@@ -4230,6 +4677,7 @@ export const ExerciseBuilder: React.FC = () => {
             patternName: cfg.patternName,
             patternColor: cfg.patternColor,
             subdivision: cfg.subdivision,
+            beatSubdivisions: cfg.beatSubdivisions,
             stepsPerMeasure: cfg.stepsPerMeasure,
           };
         });
@@ -4295,6 +4743,7 @@ export const ExerciseBuilder: React.FC = () => {
     const mStart = activeMeasureConfig.startStep;
     const mEnd = activeMeasureConfig.endStep;
     const mSub = activeMeasureSubdivision;
+    const mBeatSubs = activeMeasureConfig.beatSubdivisions;
     const mSteps = activeMeasureConfig.stepsPerMeasure || stepsPerMeasure;
 
     const currentMeasureRelNotes = notes
@@ -4319,6 +4768,7 @@ export const ExerciseBuilder: React.FC = () => {
         ...currentBank[patIdx],
         timeSignature: activeTimeSig,
         subdivision: mSub,
+        beatSubdivisions: mBeatSubs ? [...mBeatSubs] : undefined,
         stepsPerMeasure: mSteps,
         notes: JSON.parse(JSON.stringify(currentMeasureRelNotes)),
       };
@@ -4329,6 +4779,7 @@ export const ExerciseBuilder: React.FC = () => {
         color: activeMeasureConfig.patternColor || 'cyan',
         timeSignature: activeTimeSig,
         subdivision: mSub,
+        beatSubdivisions: mBeatSubs ? [...mBeatSubs] : undefined,
         stepsPerMeasure: mSteps,
         sampleMeasureIndex: currentMeasure,
         usageCount: 1,
@@ -4336,7 +4787,7 @@ export const ExerciseBuilder: React.FC = () => {
       });
     }
 
-    // 2. Construir copia profunda de measures con patternCode, patternName, patternColor, timeSignature, subdivision, stepsPerMeasure y notes
+    // 2. Construir copia profunda de measures con patternCode, patternName, patternColor, timeSignature, subdivision, beatSubdivisions, stepsPerMeasure y notes
     const savedMeasures = measureConfigList.map((cfg) => {
       const mChord = measureChords[cfg.measureIndex] || (cfg as any).chordSymbol || undefined;
       const mNotes = formattedData
@@ -4350,6 +4801,7 @@ export const ExerciseBuilder: React.FC = () => {
           patternColor: cfg.patternColor,
           timeSignature: cfg.timeSignature || timeSignature || '4/4',
           subdivision: cfg.subdivision,
+          beatSubdivisions: cfg.beatSubdivisions ? [...cfg.beatSubdivisions] : undefined,
           stepsPerMeasure: cfg.stepsPerMeasure,
         }));
       return {
@@ -4360,6 +4812,7 @@ export const ExerciseBuilder: React.FC = () => {
         patternColor: cfg.patternColor,
         timeSignature: cfg.timeSignature || timeSignature || '4/4',
         subdivision: cfg.subdivision,
+        beatSubdivisions: cfg.beatSubdivisions ? [...cfg.beatSubdivisions] : undefined,
         stepsPerMeasure: cfg.stepsPerMeasure,
         chordSymbol: mChord,
         notes: mNotes,
@@ -4799,14 +5252,37 @@ export const ExerciseBuilder: React.FC = () => {
 
         {/* Subdivisión (del patrón/compás activo en edición) */}
         <div>
-          <label className="text-[10px] text-slate-500 dark:text-zinc-400 uppercase font-semibold block mb-1">
-            Subdivisión ({activeMeasureConfig.patternCode})
+          <label className="text-[10px] text-slate-500 dark:text-zinc-400 uppercase font-semibold flex items-center justify-between gap-1 mb-1">
+            <span>Subdivisión ({activeMeasureConfig.patternCode})</span>
+            {isMixedBeatSubdivisions(activeMeasureConfig.beatSubdivisions) && (
+              <span className="text-[9px] font-mono font-black text-amber-300 bg-amber-500/15 border border-amber-500/40 px-1.5 py-0.2 rounded">
+                Mixta ({stepsPerMeasure}p)
+              </span>
+            )}
           </label>
           <select
-            value={normalizeSubdivisionKey(activeMeasureSubdivision)}
-            onChange={(e) => handleChangeSubdivision(e.target.value)}
+            value={
+              isMixedBeatSubdivisions(activeMeasureConfig.beatSubdivisions)
+                ? '__mixed__'
+                : normalizeSubdivisionKey(activeMeasureSubdivision)
+            }
+            onChange={(e) => {
+              if (e.target.value !== '__mixed__') {
+                handleChangeSubdivision(e.target.value);
+              }
+            }}
             className="w-full bg-white dark:bg-zinc-900 border border-slate-300 dark:border-white/10 rounded-xl px-2.5 py-1.5 text-slate-900 dark:text-white font-mono focus:border-cyan-500 focus:outline-none"
           >
+            {isMixedBeatSubdivisions(activeMeasureConfig.beatSubdivisions) && (
+              <option value="__mixed__">
+                {formatBeatSubdivisionsSummary(
+                  activeMeasureConfig.timeSignature || timeSignature,
+                  activeMeasureSubdivision,
+                  activeMeasureConfig.beatSubdivisions,
+                  stepsPerMeasure
+                )}
+              </option>
+            )}
             <optgroup label="── SUBDIVISIONES REGULARES ──" className="bg-slate-950 text-slate-400 font-bold">
               <option value="1/4">1/4 (Negras - {calculateStepsForMeasure(activeMeasureConfig.timeSignature || timeSignature, '1/4')} pasos)</option>
               <option value="1/8">1/8 (Corcheas - {calculateStepsForMeasure(activeMeasureConfig.timeSignature || timeSignature, '1/8')} pasos)</option>
@@ -5051,9 +5527,21 @@ export const ExerciseBuilder: React.FC = () => {
                     (m) => m.patternCode === pat.code
                   ).length;
                   const patNoteCount = pat.notes?.length || 0;
+                  const patTimeSig = pat.timeSignature || timeSignature;
                   const patSubKey = normalizeSubdivisionKey(pat.subdivision || '1/16');
-                  const patSteps =
-                    pat.stepsPerMeasure || getStepsForSubdivision(patSubKey, timeSignature);
+                  const isPatMixed = isMixedBeatSubdivisions(pat.beatSubdivisions);
+                  const patBeatSubs = isPatMixed
+                    ? normalizeBeatSubdivisions(pat.beatSubdivisions, patTimeSig, patSubKey)!
+                    : undefined;
+                  const patSteps = isPatMixed
+                    ? calculateMeasureSteps(patTimeSig, patSubKey, patBeatSubs)
+                    : pat.stepsPerMeasure || getStepsForSubdivision(patSubKey, patTimeSig);
+                  const patSummaryLabel = formatBeatSubdivisionsSummary(
+                    patTimeSig,
+                    patSubKey,
+                    patBeatSubs,
+                    patSteps
+                  );
 
                   return (
                     <div
@@ -5139,30 +5627,112 @@ export const ExerciseBuilder: React.FC = () => {
                         </span>
                       </div>
 
-                      {/* Mini-selector de Subdivisión Propia del Patrón */}
-                      <div className="flex items-center justify-between gap-2 bg-slate-950/80 px-2.5 py-1.5 rounded-lg border border-slate-800/80">
-                        <span className="text-[10px] font-mono font-bold text-slate-400 uppercase">
-                          Subdivisión {pat.code}:
-                        </span>
-                        <select
-                          value={patSubKey}
-                          onChange={(e) => handleChangeSubdivision(e.target.value, pat.code)}
-                          className="bg-slate-900 border border-slate-700 hover:border-cyan-500/50 focus:border-cyan-400 rounded-md px-2 py-0.5 text-[11px] font-mono font-bold text-cyan-300 focus:outline-none cursor-pointer"
-                          title={`Cambiar subdivisión independiente de ${pat.code}`}
-                        >
-                          <option value="1/4">1/4 ({calculateStepsForMeasure(pat.timeSignature || timeSignature, '1/4')} pasos - Negras)</option>
-                          <option value="1/8">1/8 ({calculateStepsForMeasure(pat.timeSignature || timeSignature, '1/8')} pasos - Corcheas)</option>
-                          <option value="1/8T">1/8T ({calculateStepsForMeasure(pat.timeSignature || timeSignature, '1/8T')} pasos - Tresillos Corchea)</option>
-                          <option value="1/16">1/16 ({calculateStepsForMeasure(pat.timeSignature || timeSignature, '1/16')} pasos - Semicorcheas)</option>
-                          <option value="1/16T">1/16T ({calculateStepsForMeasure(pat.timeSignature || timeSignature, '1/16T')} pasos - Tresillos 3+3)</option>
-                          <option value="6-tuplet">6-tuplet ({calculateStepsForMeasure(pat.timeSignature || timeSignature, '6-tuplet')} pasos - Seisillos 2+2+2)</option>
-                          <option value="quintillo">5:4 ({calculateStepsForMeasure(pat.timeSignature || timeSignature, 'quintillo')} pasos - Quintillos)</option>
-                          <option value="septillo">7:4 ({calculateStepsForMeasure(pat.timeSignature || timeSignature, 'septillo')} pasos - Septillos)</option>
-                          <option value="1/32">1/32 ({calculateStepsForMeasure(pat.timeSignature || timeSignature, '1/32')} pasos - Fusas)</option>
-                        </select>
-                        <span className="text-[10px] font-mono font-bold text-cyan-300 bg-cyan-500/10 border border-cyan-500/30 px-1.5 py-0.5 rounded">
-                          {patSteps}p
-                        </span>
+                      {/* Mini-selector de Subdivisión Propia del Patrón (Uniforme vs Por Tiempo Mixta) */}
+                      <div className="flex flex-col gap-2 bg-slate-950/80 px-2.5 py-2 rounded-lg border border-slate-800/80">
+                        <div className="flex flex-wrap items-center justify-between gap-1.5">
+                          <span className="text-[10px] font-mono font-bold text-slate-400 uppercase">
+                            Subdivisión {pat.code}:
+                          </span>
+
+                          {/* Toggle Compacto: Uniforme | Por Tiempo (Mixta) */}
+                          <div
+                            className="inline-flex items-center rounded-lg bg-slate-900 p-0.5 border border-slate-700/80"
+                            role="group"
+                            aria-label={`Modo de subdivisión de ${pat.code}`}
+                          >
+                            <button
+                              type="button"
+                              onClick={() => handleTogglePatternMixedMode(pat.code, false)}
+                              className={`px-2 py-0.5 rounded-md text-[10px] font-mono font-bold transition-all cursor-pointer ${
+                                !isPatMixed
+                                  ? 'bg-cyan-500 text-slate-950 shadow-sm'
+                                  : 'text-slate-400 hover:text-slate-200'
+                              }`}
+                            >
+                              Uniforme
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleTogglePatternMixedMode(pat.code, true)}
+                              className={`px-2 py-0.5 rounded-md text-[10px] font-mono font-bold transition-all cursor-pointer ${
+                                isPatMixed
+                                  ? 'bg-amber-400 text-slate-950 shadow-sm'
+                                  : 'text-slate-400 hover:text-amber-300'
+                              }`}
+                            >
+                              Por Tiempo (Mixta)
+                            </button>
+                          </div>
+                        </div>
+
+                        {!isPatMixed ? (
+                          <div className="flex items-center justify-between gap-2">
+                            <select
+                              value={patSubKey}
+                              onChange={(e) => handleChangeSubdivision(e.target.value, pat.code)}
+                              className="flex-1 min-w-0 bg-slate-900 border border-slate-700 hover:border-cyan-500/50 focus:border-cyan-400 rounded-md px-2 py-1 text-[11px] font-mono font-bold text-cyan-300 focus:outline-none cursor-pointer"
+                              title={`Cambiar subdivisión uniforme de ${pat.code}`}
+                            >
+                              <option value="1/4">1/4 ({calculateStepsForMeasure(patTimeSig, '1/4')} pasos - Negras)</option>
+                              <option value="1/8">1/8 ({calculateStepsForMeasure(patTimeSig, '1/8')} pasos - Corcheas)</option>
+                              <option value="1/8T">1/8T ({calculateStepsForMeasure(patTimeSig, '1/8T')} pasos - Tresillos Corchea)</option>
+                              <option value="1/16">1/16 ({calculateStepsForMeasure(patTimeSig, '1/16')} pasos - Semicorcheas)</option>
+                              <option value="1/16T">1/16T ({calculateStepsForMeasure(patTimeSig, '1/16T')} pasos - Tresillos 3+3)</option>
+                              <option value="6-tuplet">6-tuplet ({calculateStepsForMeasure(patTimeSig, '6-tuplet')} pasos - Seisillos 2+2+2)</option>
+                              <option value="quintillo">5:4 ({calculateStepsForMeasure(patTimeSig, 'quintillo')} pasos - Quintillos)</option>
+                              <option value="septillo">7:4 ({calculateStepsForMeasure(patTimeSig, 'septillo')} pasos - Septillos)</option>
+                              <option value="1/32">1/32 ({calculateStepsForMeasure(patTimeSig, '1/32')} pasos - Fusas)</option>
+                            </select>
+                            <span className="text-[10px] font-mono font-bold text-cyan-300 bg-cyan-500/10 border border-cyan-500/30 px-1.5 py-0.5 rounded shrink-0">
+                              {patSteps}p
+                            </span>
+                          </div>
+                        ) : (
+                          <div className="flex flex-col gap-1.5">
+                            {/* Selectores compactos por cada tiempo del compás (T1, T2, T3, T4...) */}
+                            <div
+                              className={`grid gap-1.5 ${
+                                (patBeatSubs?.length || 4) === 3 ? 'grid-cols-3' : 'grid-cols-2'
+                              }`}
+                            >
+                              {(patBeatSubs || []).map((bSub, bIdx) => (
+                                <div
+                                  key={`beat-sub-${pat.code}-${bIdx}`}
+                                  className="flex items-center gap-1 bg-slate-900/95 border border-slate-700/80 rounded-md px-1.5 py-1 min-w-0"
+                                >
+                                  <span className="text-[10px] font-mono font-black text-amber-300 shrink-0">
+                                    T{bIdx + 1}
+                                  </span>
+                                  <select
+                                    aria-label={`${pat.code} Tiempo ${bIdx + 1}`}
+                                    value={normalizeSubdivisionKey(bSub)}
+                                    onChange={(e) =>
+                                      handleChangeBeatSubdivision(pat.code, bIdx, e.target.value)
+                                    }
+                                    className="w-full min-w-0 bg-transparent text-[10.5px] font-mono font-bold text-cyan-200 focus:outline-none cursor-pointer truncate"
+                                  >
+                                    {BEAT_SUBDIVISION_OPTIONS.map((opt) => (
+                                      <option
+                                        key={`${pat.code}-T${bIdx}-${opt.value}`}
+                                        value={opt.value}
+                                        className="bg-slate-950 text-slate-100"
+                                      >
+                                        {opt.label}
+                                      </option>
+                                    ))}
+                                  </select>
+                                </div>
+                              ))}
+                            </div>
+
+                            {/* Etiqueta resumen del patrón en modo mixto */}
+                            <div className="flex items-center justify-between gap-2 px-2 py-1 rounded-md bg-amber-500/10 border border-amber-500/30">
+                              <span className="text-[10px] font-mono font-bold text-amber-200 truncate">
+                                {patSummaryLabel}
+                              </span>
+                            </div>
+                          </div>
+                        )}
                       </div>
 
                       {/* Botones de Acción del Patrón */}
@@ -5280,8 +5850,11 @@ export const ExerciseBuilder: React.FC = () => {
                 {patternBank.map((pat) => {
                   const style = getPatternStyle(pat.color);
                   const isBrush = activeBrushPatternCode === pat.code;
+                  const patTimeSig = pat.timeSignature || timeSignature;
                   const patSub = normalizeSubdivisionKey(pat.subdivision || '1/16');
-                  const patSteps = pat.stepsPerMeasure || calculateStepsForMeasure(pat.timeSignature || timeSignature, patSub);
+                  const patSteps = isMixedBeatSubdivisions(pat.beatSubdivisions)
+                    ? calculateMeasureSteps(patTimeSig, patSub, pat.beatSubdivisions)
+                    : pat.stepsPerMeasure || calculateStepsForMeasure(patTimeSig, patSub);
                   return (
                     <button
                       key={`brush-${pat.code}`}
@@ -5294,7 +5867,9 @@ export const ExerciseBuilder: React.FC = () => {
                     >
                       <span>[{pat.code}]</span>
                       <span>{pat.name}</span>
-                      <span className="text-[10px] opacity-80">• {pat.timeSignature || timeSignature} • {patSub} ({patSteps}p)</span>
+                      <span className="text-[10px] opacity-80">
+                        • {patTimeSig} • {formatCompactBeatSubdivisions(patSub, pat.beatSubdivisions, patTimeSig)} ({patSteps}p)
+                      </span>
                     </button>
                   );
                 })}
@@ -5323,7 +5898,7 @@ export const ExerciseBuilder: React.FC = () => {
                         </span>
                         <div className="flex items-center gap-1">
                           <span className="text-[9px] font-mono text-amber-300/90 bg-slate-950 px-1 rounded">
-                            {m.timeSignature || timeSignature} • {m.subdivision} ({m.stepsPerMeasure}p)
+                            {m.timeSignature || timeSignature} • {formatCompactBeatSubdivisions(m.subdivision, m.beatSubdivisions, m.timeSignature || timeSignature)} ({m.stepsPerMeasure}p)
                           </span>
                           <span className="text-[9px] font-mono text-slate-400">
                             {noteCount}n
@@ -5359,7 +5934,7 @@ export const ExerciseBuilder: React.FC = () => {
             <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl bg-cyan-950/40 border border-cyan-500/40 text-xs">
               <div className="flex items-center gap-2">
                 <span className="px-2 py-0.5 rounded bg-cyan-500 text-slate-950 font-mono font-black">
-                  Editando Patrón {measures[currentMeasure]?.patternCode || editingPatternCode} ({measures[currentMeasure]?.timeSignature || timeSignature} • {activeMeasureSubdivision} • {stepsPerMeasure} pasos)
+                  Editando Patrón {measures[currentMeasure]?.patternCode || editingPatternCode} ({formatBeatSubdivisionsSummary(measures[currentMeasure]?.timeSignature || timeSignature, activeMeasureSubdivision, activeMeasureConfig.beatSubdivisions, stepsPerMeasure)})
                 </span>
                 <span className="font-bold text-cyan-200">
                   {measures[currentMeasure]?.patternName || 'Patrón Activo'}
@@ -6189,7 +6764,46 @@ export const ExerciseBuilder: React.FC = () => {
               : undefined
           }
         >
-          <div className="min-w-[760px] flex flex-col">
+          <div
+            className="flex flex-col"
+            style={{ minWidth: `${Math.max(680, 96 + stepsPerMeasure * 40)}px` }}
+          >
+            {/* Cabecera de Tiempos (T1, T2, T3, T4...) visible cuando hay Subdivisión Mixta por Tiempo */}
+            {isMixedBeatSubdivisions(activeMeasureConfig.beatSubdivisions) && (
+              <div className="flex items-center pb-1 mb-1 font-mono text-[10px]">
+                <div className="w-24 shrink-0 text-[10px] font-black uppercase text-amber-400">
+                  Mixta ({stepsPerMeasure}p)
+                </div>
+                <div
+                  className="flex-1 grid"
+                  style={{ gridTemplateColumns: `repeat(${stepsPerMeasure}, minmax(0, 1fr))` }}
+                >
+                  {getMeasureBeatLayout(
+                    activeMeasureConfig.timeSignature || timeSignature,
+                    activeMeasureSubdivision,
+                    activeMeasureConfig.beatSubdivisions
+                  ).map((beat) => {
+                    const opt = BEAT_SUBDIVISION_OPTIONS.find(
+                      (o) => o.value === normalizeSubdivisionKey(beat.subdivision)
+                    );
+                    return (
+                      <div
+                        key={`beat-group-head-${beat.beatIndex}`}
+                        style={{ gridColumn: `span ${beat.steps} / span ${beat.steps}` }}
+                        className={`flex items-center justify-center gap-1 py-0.5 px-1 rounded-t bg-amber-500/10 text-amber-300 font-bold truncate ${
+                          beat.beatIndex > 0 ? 'border-l-2 border-cyan-500/60' : ''
+                        }`}
+                      >
+                        <span className="text-amber-200 font-black">T{beat.beatNumber}</span>
+                        <span className="text-slate-400">•</span>
+                        <span className="text-cyan-300 truncate">{opt?.shortLabel || `${beat.subdivision} (${beat.steps})`}</span>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
             {/* Cabecera de Pasos / Tiempos */}
             <div className={`flex items-center pb-2 mb-2 font-mono text-xs ${instrument === 'drums' ? 'border-b border-white/10' : 'border-b border-[#4d2817]'
               }`}>
@@ -6206,7 +6820,8 @@ export const ExerciseBuilder: React.FC = () => {
                     stepIdx,
                     stepsPerMeasure,
                     activeMeasureSubdivision,
-                    timeSignature
+                    activeMeasureConfig.timeSignature || timeSignature,
+                    activeMeasureConfig.beatSubdivisions
                   );
 
                   const borderClass =
@@ -6339,7 +6954,8 @@ export const ExerciseBuilder: React.FC = () => {
                         stepIdx,
                         stepsPerMeasure,
                         activeMeasureSubdivision,
-                        timeSignature
+                        activeMeasureConfig.timeSignature || timeSignature,
+                        activeMeasureConfig.beatSubdivisions
                       );
                       const hit = notes.find((n) => n.step === globalStep && (n.drumVoice === row.voice || (row.voice === 'hihat' && n.drumVoice === 'hihat_closed') || (row.voice === 'floor_tom' && n.drumVoice === 'granadero')));
 
@@ -6639,7 +7255,8 @@ export const ExerciseBuilder: React.FC = () => {
                         stepIdx,
                         stepsPerMeasure,
                         activeMeasureSubdivision,
-                        timeSignature
+                        activeMeasureConfig.timeSignature || timeSignature,
+                        activeMeasureConfig.beatSubdivisions
                       );
                       const note = notes.find((n) => n.step === globalStep && n.string === str.num);
 

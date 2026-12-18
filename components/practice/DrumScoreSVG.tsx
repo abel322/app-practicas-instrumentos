@@ -12,6 +12,11 @@ import { getStepCountLabel } from '@/lib/music-theory/rhythmSubdivisions';
 import {
   getStepCountLabelForTimeSignature,
   calculateStepsForMeasure,
+  calculateMeasureSteps,
+  isMixedBeatSubdivisions,
+  normalizeBeatSubdivisions,
+  getMeasureBeatLayout,
+  formatCompactBeatSubdivisions,
 } from '@/lib/music/timeSignatures';
 import {
   DynamicMarking,
@@ -90,18 +95,29 @@ export function DrumScoreRenderer({
       return measures.map((m: any, idx: number) => {
         const rawNotes = m.notes || m.hits || [];
         const firstNoteWithMeta = rawNotes.find(
-          (n: any) => n?.patternCode || n?.subdivision || n?.stepsPerMeasure || n?.timeSignature
+          (n: any) =>
+            n?.patternCode ||
+            n?.subdivision ||
+            n?.stepsPerMeasure ||
+            n?.timeSignature ||
+            isMixedBeatSubdivisions(n?.beatSubdivisions)
         );
         const mTimeSig = m.timeSignature || firstNoteWithMeta?.timeSignature || timeSignature || '4/4';
         const mSub =
           m.subdivision ||
           firstNoteWithMeta?.subdivision ||
           inferSubdivisionFromSteps(m.stepsPerMeasure || firstNoteWithMeta?.stepsPerMeasure || 16, '1/16');
-        const mSteps =
-          Number(m.stepsPerMeasure || firstNoteWithMeta?.stepsPerMeasure) ||
-          calculateStepsForMeasure(mTimeSig, mSub) ||
-          stepsPerMeasure ||
-          16;
+        const mBeatSubs = normalizeBeatSubdivisions(
+          m.beatSubdivisions || firstNoteWithMeta?.beatSubdivisions,
+          mTimeSig,
+          mSub
+        );
+        const mSteps = mBeatSubs
+          ? calculateMeasureSteps(mTimeSig, mSub, mBeatSubs)
+          : Number(m.stepsPerMeasure || firstNoteWithMeta?.stepsPerMeasure) ||
+            calculateStepsForMeasure(mTimeSig, mSub) ||
+            stepsPerMeasure ||
+            16;
         return {
           measureIndex: idx,
           measureNumber: idx + 1,
@@ -110,6 +126,7 @@ export function DrumScoreRenderer({
           patternColor: m.patternColor || firstNoteWithMeta?.patternColor,
           timeSignature: mTimeSig,
           subdivision: mSub,
+          beatSubdivisions: mBeatSubs,
           stepsPerMeasure: mSteps,
           notes: rawNotes.map((n: any) => {
             const inst =
@@ -146,18 +163,29 @@ export function DrumScoreRenderer({
         ? measure
         : measure.notes || measure.hits || [];
       const firstNoteWithMeta = rawNotes.find(
-        (n: any) => n?.patternCode || n?.subdivision || n?.stepsPerMeasure || n?.timeSignature
+        (n: any) =>
+          n?.patternCode ||
+          n?.subdivision ||
+          n?.stepsPerMeasure ||
+          n?.timeSignature ||
+          isMixedBeatSubdivisions(n?.beatSubdivisions)
       );
       const mTimeSig = measure.timeSignature || firstNoteWithMeta?.timeSignature || timeSignature || '4/4';
       const mSub =
         measure.subdivision ||
         firstNoteWithMeta?.subdivision ||
         inferSubdivisionFromSteps(measure.stepsPerMeasure || firstNoteWithMeta?.stepsPerMeasure || 16, '1/16');
-      const mSteps =
-        Number(measure.stepsPerMeasure || firstNoteWithMeta?.stepsPerMeasure) ||
-        calculateStepsForMeasure(mTimeSig, mSub) ||
-        stepsPerMeasure ||
-        16;
+      const mBeatSubs = normalizeBeatSubdivisions(
+        measure.beatSubdivisions || firstNoteWithMeta?.beatSubdivisions,
+        mTimeSig,
+        mSub
+      );
+      const mSteps = mBeatSubs
+        ? calculateMeasureSteps(mTimeSig, mSub, mBeatSubs)
+        : Number(measure.stepsPerMeasure || firstNoteWithMeta?.stepsPerMeasure) ||
+          calculateStepsForMeasure(mTimeSig, mSub) ||
+          stepsPerMeasure ||
+          16;
       return [
         {
           measureIndex: 0,
@@ -167,6 +195,7 @@ export function DrumScoreRenderer({
           patternColor: measure.patternColor || firstNoteWithMeta?.patternColor,
           timeSignature: mTimeSig,
           subdivision: mSub,
+          beatSubdivisions: mBeatSubs,
           stepsPerMeasure: mSteps,
           notes: rawNotes.map((n: any) => {
             const inst =
@@ -249,12 +278,24 @@ export function DrumScoreRenderer({
         });
 
       const firstWithMeta: any = mNotes.find(
-        (n: any) => n?.patternCode || n?.subdivision || n?.stepsPerMeasure || n?.timeSignature
+        (n: any) =>
+          n?.patternCode ||
+          n?.subdivision ||
+          n?.stepsPerMeasure ||
+          n?.timeSignature ||
+          isMixedBeatSubdivisions(n?.beatSubdivisions)
       );
       const mTimeSig = firstWithMeta?.timeSignature || timeSignature || '4/4';
       const mSub =
         firstWithMeta?.subdivision || inferSubdivisionFromSteps(firstWithMeta?.stepsPerMeasure ?? 16, '1/16');
-      const mSteps = Number(firstWithMeta?.stepsPerMeasure) || calculateStepsForMeasure(mTimeSig, mSub) || stepsPerMeasure || 16;
+      const mBeatSubs = normalizeBeatSubdivisions(
+        firstWithMeta?.beatSubdivisions,
+        mTimeSig,
+        mSub
+      );
+      const mSteps = mBeatSubs
+        ? calculateMeasureSteps(mTimeSig, mSub, mBeatSubs)
+        : Number(firstWithMeta?.stepsPerMeasure) || calculateStepsForMeasure(mTimeSig, mSub) || stepsPerMeasure || 16;
       return {
         measureIndex: mIdx,
         measureNumber: mIdx + 1,
@@ -263,6 +304,7 @@ export function DrumScoreRenderer({
         patternColor: firstWithMeta?.patternColor,
         timeSignature: mTimeSig,
         subdivision: mSub,
+        beatSubdivisions: mBeatSubs,
         stepsPerMeasure: mSteps,
         notes: mNotes,
       };
@@ -315,11 +357,17 @@ export function DrumScoreRenderer({
     return { nextRunIdx, totalRun };
   }, [analysisList, activeMeasureIndex, currentAnalysis]);
 
-  // Generar etiquetas de pasos dinámicas según el stepsPerMeasure y métrica propios de cada compás
+  // Generar etiquetas de pasos dinámicas según el stepsPerMeasure, métrica y beatSubdivisions propios de cada compás
   const getStepLabelsForMeasure = useCallback(
-    (mSteps: number, mTimeSig: string = timeSignature, mSub?: string) => {
+    (mSteps: number, mTimeSig: string = timeSignature, mSub?: string, mBeatSubs?: string[]) => {
       return Array.from({ length: mSteps }).map((_, sIdx) => {
-        const res = getStepCountLabelForTimeSignature(sIdx, mSteps, mSub || '1/16', mTimeSig);
+        const res = getStepCountLabelForTimeSignature(
+          sIdx,
+          mSteps,
+          mSub || '1/16',
+          mTimeSig,
+          mBeatSubs
+        );
         return {
           label: res.label,
           isMainBeat: res.isBeatStart,
@@ -330,19 +378,25 @@ export function DrumScoreRenderer({
     [timeSignature]
   );
 
-  const formatSubdivisionLabel = useCallback((sub?: string, mSteps?: number) => {
-    const s = sub || inferSubdivisionFromSteps(mSteps ?? 16, '1/16');
-    if (s === '1/8T') return '1/8T (Tresillos)';
-    if (s === '1/16') return '1/16 (Semicorcheas)';
-    if (s === '1/16T') return '1/16T (3+3 Tresillos)';
-    if (s === '6-tuplet') return '6-tuplet (2+2+2 Seisillos)';
-    if (s === 'quintillo' || s === '1/20') return 'Quintillo (5:4)';
-    if (s === 'septillo' || s === '1/28') return 'Septillo (7:4)';
-    if (s === '1/8') return '1/8 (Corcheas)';
-    if (s === '1/4') return '1/4 (Negras)';
-    if (s === '1/32') return '1/32 (Fusas)';
-    return `${s} (${mSteps || 16}p)`;
-  }, []);
+  const formatSubdivisionLabel = useCallback(
+    (sub?: string, mSteps?: number, beatSubs?: string[], mTimeSig: string = '4/4') => {
+      if (isMixedBeatSubdivisions(beatSubs)) {
+        return `${formatCompactBeatSubdivisions(sub || '1/16', beatSubs, mTimeSig)} • ${mSteps || 16}p`;
+      }
+      const s = sub || inferSubdivisionFromSteps(mSteps ?? 16, '1/16');
+      if (s === '1/8T') return '1/8T (Tresillos)';
+      if (s === '1/16') return '1/16 (Semicorcheas)';
+      if (s === '1/16T') return '1/16T (3+3 Tresillos)';
+      if (s === '6-tuplet') return '6-tuplet (2+2+2 Seisillos)';
+      if (s === 'quintillo' || s === '1/20') return 'Quintillo (5:4)';
+      if (s === 'septillo' || s === '1/28') return 'Septillo (7:4)';
+      if (s === '1/8') return '1/8 (Corcheas)';
+      if (s === '1/4') return '1/4 (Negras)';
+      if (s === '1/32') return '1/32 (Fusas)';
+      return `${s} (${mSteps || 16}p)`;
+    },
+    []
+  );
 
   // Geometría horizontal continua: cada compás mide exactamente 520px
   const MEASURE_WIDTH = 520;
@@ -440,7 +494,9 @@ export function DrumScoreRenderer({
             <span className="text-[11px] font-mono font-bold text-cyan-300 bg-cyan-950/70 border border-cyan-500/40 px-2 py-0.5 rounded-md">
               {formatSubdivisionLabel(
                 currentAnalysis.subdivision,
-                currentAnalysis.stepsPerMeasure
+                currentAnalysis.stepsPerMeasure,
+                currentAnalysis.beatSubdivisions,
+                currentAnalysis.timeSignature || timeSignature
               )}
             </span>
 
@@ -505,7 +561,11 @@ export function DrumScoreRenderer({
             const isDup = analysis?.isDuplicate;
             const isChange = analysis?.isPatternChange;
             const patStyle = getPatternStyle(analysis?.patternColor);
-            const pillSub = analysis?.subdivision || mItem.subdivision || '1/16';
+            const pillSub = formatCompactBeatSubdivisions(
+              analysis?.subdivision || mItem.subdivision || '1/16',
+              analysis?.beatSubdivisions || mItem.beatSubdivisions,
+              analysis?.timeSignature || mItem.timeSignature || timeSignature || '4/4'
+            );
             const pillTimeSig = analysis?.timeSignature || mItem.timeSignature || timeSignature || '4/4';
 
             return (
@@ -708,7 +768,8 @@ export function DrumScoreRenderer({
                 meas.subdivision ||
                 analysis?.subdivision ||
                 inferSubdivisionFromSteps(mSteps ?? 16, '1/16');
-              const mStepLabels = getStepLabelsForMeasure(mSteps, measTimeSig, mSub);
+              const mBeatSubs = meas.beatSubdivisions || analysis?.beatSubdivisions;
+              const mStepLabels = getStepLabelsForMeasure(mSteps, measTimeSig, mSub, mBeatSubs);
               const getXForMeasureStep = (sIdx: number) =>
                 ((sIdx + 0.5) / mSteps) * MEASURE_WIDTH;
 
@@ -761,9 +822,9 @@ export function DrumScoreRenderer({
                         {measTimeSig}
                       </span>
 
-                      {/* Etiqueta de Subdivisión Propia del Compás (ej. 1/8T (Tresillos) o 1/16 (Semicorcheas)) */}
+                      {/* Etiqueta de Subdivisión Propia del Compás (uniforme o mixta por tiempo) */}
                       <span className="px-1.5 py-0.5 rounded text-[10px] font-mono font-bold bg-slate-950 text-cyan-300 border border-slate-700/80">
-                        {formatSubdivisionLabel(mSub, mSteps)}
+                        {formatSubdivisionLabel(mSub, mSteps, mBeatSubs, measTimeSig)}
                       </span>
 
                       {isCurrent && (
@@ -974,7 +1035,43 @@ export function DrumScoreRenderer({
                       </>
                     )}
 
-                    {/* Indicadores de Agrupación de Tresillos y Seisillos (3+3 vs 2+2+2) */}
+                    {/* Indicadores de Agrupación de Tresillos, Quintillos, Seisillos y Septillos (Mixto o Uniforme) */}
+                    {isMixedBeatSubdivisions(mBeatSubs) ? (
+                      getMeasureBeatLayout(measTimeSig, mSub, mBeatSubs).map((beat) => {
+                        if (![3, 5, 6, 7].includes(beat.steps)) return null;
+                        const bStart = getXForMeasureStep(beat.startStep);
+                        const bEnd = getXForMeasureStep(beat.endStep - 1);
+                        const bMid = (bStart + bEnd) / 2;
+                        const color =
+                          beat.steps === 6
+                            ? '#e879f9'
+                            : beat.steps === 3
+                              ? '#fbbf24'
+                              : '#38bdf8';
+                        return (
+                          <g
+                            key={`tuplet-mixed-${mIdx}-${beat.beatIndex}`}
+                            className="tuplet-bracket opacity-85 select-none"
+                          >
+                            <line x1={bStart - 3} y1="34" x2={bEnd + 3} y2="34" stroke={color} strokeWidth="1.2" />
+                            <line x1={bStart - 3} y1="34" x2={bStart - 3} y2="38" stroke={color} strokeWidth="1.2" />
+                            <line x1={bEnd + 3} y1="34" x2={bEnd + 3} y2="38" stroke={color} strokeWidth="1.2" />
+                            <text
+                              x={bMid}
+                              y="32"
+                              fill={color}
+                              fontSize="9"
+                              fontWeight="900"
+                              fontFamily="monospace"
+                              textAnchor="middle"
+                            >
+                              {beat.steps}
+                            </text>
+                          </g>
+                        );
+                      })
+                    ) : (
+                      <>
                     {mSub === '1/16T' && Array.from({ length: Math.floor(mSteps / 6) }).map((_, bIdx) => {
                       const g1Start = getXForMeasureStep(bIdx * 6);
                       const g1End = getXForMeasureStep(bIdx * 6 + 2);
@@ -1026,6 +1123,8 @@ export function DrumScoreRenderer({
                         </g>
                       );
                     })}
+                      </>
+                    )}
 
                     {/* Guías verticales entre pasos según mSteps */}
                     {mStepLabels.map((item, sIdx) => {

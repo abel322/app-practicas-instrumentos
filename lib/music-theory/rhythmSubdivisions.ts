@@ -1,8 +1,35 @@
 import {
+  STEPS_PER_BEAT,
+  BEAT_SUBDIVISION_OPTIONS,
   calculateStepsForMeasure,
+  calculateMeasureSteps,
+  getStepsPerBeat,
+  isMixedBeatSubdivisions,
+  getBeatCountForTimeSignature,
+  normalizeBeatSubdivisions,
+  getMeasureBeatLayout,
+  getStepBeatPosition,
+  getStepTimingInMeasure,
+  formatBeatSubdivisionsSummary,
+  formatCompactBeatSubdivisions,
   getStepCountLabelForTimeSignature,
   getTimeSignatureSpec,
 } from '@/lib/music/timeSignatures';
+
+export {
+  STEPS_PER_BEAT,
+  BEAT_SUBDIVISION_OPTIONS,
+  calculateMeasureSteps,
+  getStepsPerBeat,
+  isMixedBeatSubdivisions,
+  getBeatCountForTimeSignature,
+  normalizeBeatSubdivisions,
+  getMeasureBeatLayout,
+  getStepBeatPosition,
+  getStepTimingInMeasure,
+  formatBeatSubdivisionsSummary,
+  formatCompactBeatSubdivisions,
+};
 
 export interface SubdivisionConfig {
   id: string;
@@ -91,20 +118,24 @@ export const SUBDIVISION_CONFIGS: Record<string, SubdivisionConfig> = {
 export function normalizeSubdivisionKey(val?: string): string {
   if (!val) return '1/16';
   const clean = val.trim();
-  if (clean.includes('6-tuplet') || clean.includes('seisillo')) return '6-tuplet';
+  if (clean.includes('6-tuplet') || clean.toLowerCase().includes('seisillo')) return '6-tuplet';
   if (clean.includes('1/8T')) return '1/8T';
   if (clean.includes('1/16T')) return '1/16T';
   if (clean.includes('1/8')) return '1/8';
   if (clean.includes('1/4')) return '1/4';
   if (clean.includes('1/32')) return '1/32';
-  if (clean.includes('quintillo') || clean === '1/20') return 'quintillo';
-  if (clean.includes('septillo') || clean === '1/28') return 'septillo';
+  if (clean.toLowerCase().includes('quintillo') || clean === '1/20' || clean === '5:4') return 'quintillo';
+  if (clean.toLowerCase().includes('septillo') || clean === '1/28' || clean === '7:4') return 'septillo';
   return '1/16';
 }
 
-export function getStepsForSubdivision(subdivisionKey: string, timeSignature: string = '4/4'): number {
+export function getStepsForSubdivision(
+  subdivisionKey: string,
+  timeSignature: string = '4/4',
+  beatSubdivisions?: string[]
+): number {
   const key = normalizeSubdivisionKey(subdivisionKey);
-  return calculateStepsForMeasure(timeSignature, key);
+  return calculateStepsForMeasure(timeSignature, key, beatSubdivisions);
 }
 
 export function getSubdivisionConfig(
@@ -165,7 +196,8 @@ export function getStepCountLabel(
   stepIndex: number,
   stepsPerMeasure: number,
   subdivision?: string,
-  timeSignature?: string
+  timeSignature?: string,
+  beatSubdivisions?: string[]
 ): {
   label: string;
   isBeatStart: boolean;
@@ -176,6 +208,7 @@ export function getStepCountLabel(
     stepIndex,
     stepsPerMeasure,
     subdivision || '1/16',
-    timeSignature || '4/4'
+    timeSignature || '4/4',
+    beatSubdivisions
   );
 }
